@@ -30,7 +30,10 @@ class OdooCreditWireTest {
             assertTrue(new IntegrationPayloadValidator().validate(payload,payload.path("externalId").asText(),LocalDate.parse(payload.path("issueDate").asText())).valid());
             var request=mapper.treeToValue(payload,EmitDocumentRequest.class);request.setBusinessCode("B20123456789");
             Document document=new DocumentService().buildDocument(request,tenant());
-            assertTrue(new DocumentValidator().validateStructure(document).isEmpty());
+            // These recorded payloads exercise money precision, independently of their capture date.
+            document.setIssueDate(LocalDate.now(java.time.ZoneId.of("America/Lima")));
+            var errors=new DocumentValidator().validateStructure(document);
+            assertTrue(errors.isEmpty(), () -> errors.toString());
             var original=payload.path("lines").get(0).path("originalAmounts");
             assertEquals(0,new BigDecimal(original.path("net").asText()).compareTo(document.getTaxBase()));assertEquals(0,new BigDecimal(original.path("tax").asText()).compareTo(document.getIgvAmount()));
             var row=mapper.createObjectNode();row.set("payload",payload);row.put("xml",new UblBuilder().build(document));output.add(row);
