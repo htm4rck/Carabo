@@ -1,9 +1,10 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { loopbackURL } from './loopback-url-policy.mjs';
 
 const outputDirectory = fileURLToPath(new URL('../dist/carabo-ui/browser/', import.meta.url));
-const forbidden = [/localhost(?::\d+)?/i, /127\.0\.0\.1(?::\d+)?/];
+const forbidden = [loopbackURL];
 
 async function files(directory) {
   const entries = await readdir(directory, { withFileTypes: true });
