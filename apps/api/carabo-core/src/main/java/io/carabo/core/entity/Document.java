@@ -6,7 +6,7 @@ import io.carabo.core.enums.SendMode;
 import jakarta.persistence.*;
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -30,7 +30,7 @@ public class Document {
     @Column(nullable = false, length = 10)
     private String series;
 
-    @Column(nullable = false)
+    @Column
     private Integer number;
 
     @Column(name = "issue_date", nullable = false)
@@ -70,6 +70,10 @@ public class Document {
 
     @Column(name = "receiver_address", length = 500)
     private String receiverAddress;
+    @Column(name = "receiver_email", length = 254)
+    private String receiverEmail;
+    public String getReceiverEmail() { return receiverEmail; }
+    public void setReceiverEmail(String receiverEmail) { this.receiverEmail = receiverEmail; }
 
     // Totales
     @Column(name = "tax_base", precision = 18, scale = 2)
@@ -92,12 +96,18 @@ public class Document {
 
     // Estado
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 20)
+    @Column(nullable = false, length = 32)
     private DocumentStatus status = DocumentStatus.PENDING;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "send_mode", length = 20)
     private SendMode sendMode = SendMode.SUNAT_DIRECT;
+
+    @Column(name="fiscal_route_snapshot",columnDefinition="text")
+    private String fiscalRouteSnapshot;
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public String getFiscalRouteSnapshot() { return fiscalRouteSnapshot; }
+    public void setFiscalRouteSnapshot(String value) { fiscalRouteSnapshot=value; }
 
     @Column(name = "hash_code", length = 100)
     private String hashCode;
@@ -110,6 +120,12 @@ public class Document {
 
     @Column(name = "retry_count")
     private Integer retryCount = 0;
+
+    @Column(name = "last_attempt_at")
+    private Instant lastAttemptAt;
+
+    @Column(name = "next_retry_at")
+    private Instant nextRetryAt;
 
     // Referencia (NC/ND)
     @Column(name = "ref_doc_type", length = 5)
@@ -124,6 +140,9 @@ public class Document {
     @Column(name = "ref_reason", length = 500)
     private String refReason;
 
+    @Column(name = "ref_reason_code", length = 2)
+    private String refReasonCode;
+
     // Callback
     @Column(name = "callback_url", length = 500)
     private String callbackUrl;
@@ -134,12 +153,18 @@ public class Document {
     @Column(name = "source_doc_id", length = 100)
     private String sourceDocId;
 
+    @Column(name = "producer_id")
+    private UUID producerId;
+
+    @Column(name = "producer_code", length = 50)
+    private String producerCode;
+
     // Audit
     @Column(name = "created_at")
-    private LocalDateTime createdAt;
+    private Instant createdAt;
 
     @Column(name = "updated_at")
-    private LocalDateTime updatedAt;
+    private Instant updatedAt;
 
     // Relations
     @OneToMany(mappedBy = "document", cascade = CascadeType.ALL, orphanRemoval = true)
@@ -153,13 +178,13 @@ public class Document {
 
     @PrePersist
     void prePersist() {
-        createdAt = LocalDateTime.now();
-        updatedAt = LocalDateTime.now();
+        createdAt = Instant.now();
+        updatedAt = createdAt;
     }
 
     @PreUpdate
     void preUpdate() {
-        updatedAt = LocalDateTime.now();
+        updatedAt = Instant.now();
     }
 
     // Getters & Setters
@@ -221,6 +246,10 @@ public class Document {
     public void setSunatResponse(String sunatResponse) { this.sunatResponse = sunatResponse; }
     public Integer getRetryCount() { return retryCount; }
     public void setRetryCount(Integer retryCount) { this.retryCount = retryCount; }
+    public Instant getLastAttemptAt() { return lastAttemptAt; }
+    public void setLastAttemptAt(Instant lastAttemptAt) { this.lastAttemptAt = lastAttemptAt; }
+    public Instant getNextRetryAt() { return nextRetryAt; }
+    public void setNextRetryAt(Instant nextRetryAt) { this.nextRetryAt = nextRetryAt; }
     public String getRefDocType() { return refDocType; }
     public void setRefDocType(String refDocType) { this.refDocType = refDocType; }
     public String getRefSeries() { return refSeries; }
@@ -229,19 +258,25 @@ public class Document {
     public void setRefNumber(Integer refNumber) { this.refNumber = refNumber; }
     public String getRefReason() { return refReason; }
     public void setRefReason(String refReason) { this.refReason = refReason; }
+    public String getRefReasonCode() { return refReasonCode; }
+    public void setRefReasonCode(String refReasonCode) { this.refReasonCode = refReasonCode; }
     public String getCallbackUrl() { return callbackUrl; }
     public void setCallbackUrl(String callbackUrl) { this.callbackUrl = callbackUrl; }
     public String getExternalId() { return externalId; }
     public void setExternalId(String externalId) { this.externalId = externalId; }
     public String getSourceDocId() { return sourceDocId; }
     public void setSourceDocId(String sourceDocId) { this.sourceDocId = sourceDocId; }
-    public LocalDateTime getCreatedAt() { return createdAt; }
-    public LocalDateTime getUpdatedAt() { return updatedAt; }
+    public UUID getProducerId() { return producerId; }
+    public void setProducerId(UUID producerId) { this.producerId = producerId; }
+    public String getProducerCode() { return producerCode; }
+    public void setProducerCode(String producerCode) { this.producerCode = producerCode; }
+    public Instant getCreatedAt() { return createdAt; }
+    public Instant getUpdatedAt() { return updatedAt; }
     public List<DocumentLine> getLines() { return lines; }
     public void setLines(List<DocumentLine> lines) { this.lines = lines; }
     public List<DocumentTax> getTaxes() { return taxes; }
     public void setTaxes(List<DocumentTax> taxes) { this.taxes = taxes; }
     public List<DocumentSendLog> getSendLogs() { return sendLogs; }
 
-    public String getFullNumber() { return series + "-" + String.format("%08d", number); }
+    public String getFullNumber() { return number == null ? null : series + "-" + String.format("%08d", number); }
 }

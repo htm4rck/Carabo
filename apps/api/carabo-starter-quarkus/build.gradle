@@ -1,9 +1,9 @@
 plugins {
   id 'io.quarkus'
 }
-
 dependencies {
   implementation platform(project(':carabo-bom'))
+  implementation project(':carabo-domain')
   implementation project(':carabo-core')
   implementation project(':carabo-signer')
   implementation project(':carabo-sunat-client')
@@ -14,10 +14,15 @@ dependencies {
   implementation 'io.quarkus:quarkus-arc'
   implementation 'io.quarkus:quarkus-hibernate-orm'
   implementation 'io.quarkus:quarkus-jdbc-postgresql'
+  implementation 'io.quarkus:quarkus-flyway'
   implementation 'io.quarkus:quarkus-messaging-rabbitmq'
   implementation 'io.quarkus:quarkus-scheduler'
   implementation 'io.quarkus:quarkus-smallrye-openapi'
+  implementation 'io.quarkus:quarkus-smallrye-jwt'
+  implementation 'io.quarkus:quarkus-micrometer-registry-prometheus'
+  implementation 'io.quarkus:quarkus-opentelemetry'
   implementation 'org.apache.poi:poi-ooxml:5.2.5'
+  implementation 'com.google.zxing:core:3.5.3'
 
   testImplementation 'io.quarkus:quarkus-junit5'
   testImplementation 'io.rest-assured:rest-assured'

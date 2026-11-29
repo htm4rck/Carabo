@@ -2,7 +2,7 @@ package io.carabo.core.entity;
 
 import io.carabo.core.enums.SendMode;
 import jakarta.persistence.*;
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.UUID;
 
 @Entity
@@ -50,6 +50,12 @@ public class Tenant {
     @Column(name = "sol_password", length = 100)
     private String solPassword;
 
+    @Column(name = "gre_client_id", length = 200)
+    private String greClientId;
+
+    @Column(name = "gre_client_secret", length = 200)
+    private String greClientSecret;
+
     // OSE credentials
     @Column(name = "ose_base_url", length = 500)
     private String oseBaseUrl;
@@ -69,6 +75,9 @@ public class Tenant {
 
     @Column(name = "certificate_valid_to")
     private java.time.LocalDate certificateValidTo;
+
+    @Column(name = "certificate_alias", length = 200)
+    private String certificateAlias;
 
     // Environment
     @Column(name = "environment", length = 20)
@@ -98,9 +107,12 @@ public class Tenant {
     @Column(name = "max_documents_per_day")
     private Integer maxDocumentsPerDay = 1000;
 
-    // API Key for authentication
-    @Column(name = "api_key", length = 64, unique = true)
-    private String apiKey;
+    // One-way fingerprint of the API key. The bearer credential is returned only on creation/rotation.
+    @Column(name = "api_key_hash", length = 64, unique = true)
+    private String apiKeyHash;
+
+    @Column(name = "api_key_rotated_at")
+    private Instant apiKeyRotatedAt;
 
     // Country / tax authority
     @Column(name = "country_code", length = 3)
@@ -111,16 +123,16 @@ public class Tenant {
     private boolean active = true;
 
     @Column(name = "created_at")
-    private LocalDateTime createdAt;
+    private Instant createdAt;
 
     @Column(name = "updated_at")
-    private LocalDateTime updatedAt;
+    private Instant updatedAt;
 
     @PrePersist
-    void prePersist() { createdAt = updatedAt = LocalDateTime.now(); }
+    void prePersist() { createdAt = updatedAt = Instant.now(); }
 
     @PreUpdate
-    void preUpdate() { updatedAt = LocalDateTime.now(); }
+    void preUpdate() { updatedAt = Instant.now(); }
 
     // Getters & Setters
     public UUID getId() { return id; }
@@ -147,6 +159,10 @@ public class Tenant {
     public void setSolUser(String solUser) { this.solUser = solUser; }
     public String getSolPassword() { return solPassword; }
     public void setSolPassword(String solPassword) { this.solPassword = solPassword; }
+    public String getGreClientId() { return greClientId; }
+    public void setGreClientId(String value) { greClientId = value; }
+    public String getGreClientSecret() { return greClientSecret; }
+    public void setGreClientSecret(String value) { greClientSecret = value; }
     public String getOseBaseUrl() { return oseBaseUrl; }
     public void setOseBaseUrl(String oseBaseUrl) { this.oseBaseUrl = oseBaseUrl; }
     public String getOseApiToken() { return oseApiToken; }
@@ -165,12 +181,14 @@ public class Tenant {
     public void setDebitNoteSeries(String debitNoteSeries) { this.debitNoteSeries = debitNoteSeries; }
     public boolean isActive() { return active; }
     public void setActive(boolean active) { this.active = active; }
-    public LocalDateTime getCreatedAt() { return createdAt; }
-    public LocalDateTime getUpdatedAt() { return updatedAt; }
+    public Instant getCreatedAt() { return createdAt; }
+    public Instant getUpdatedAt() { return updatedAt; }
     public java.time.LocalDate getCertificateValidFrom() { return certificateValidFrom; }
     public void setCertificateValidFrom(java.time.LocalDate certificateValidFrom) { this.certificateValidFrom = certificateValidFrom; }
     public java.time.LocalDate getCertificateValidTo() { return certificateValidTo; }
     public void setCertificateValidTo(java.time.LocalDate certificateValidTo) { this.certificateValidTo = certificateValidTo; }
+    public String getCertificateAlias() { return certificateAlias; }
+    public void setCertificateAlias(String certificateAlias) { this.certificateAlias = certificateAlias; }
     public String getEnvironment() { return environment; }
     public void setEnvironment(String environment) { this.environment = environment; }
     public String getWebhookUrl() { return webhookUrl; }
@@ -181,6 +199,8 @@ public class Tenant {
     public void setMaxDocumentsPerDay(Integer maxDocumentsPerDay) { this.maxDocumentsPerDay = maxDocumentsPerDay; }
     public String getCountryCode() { return countryCode; }
     public void setCountryCode(String countryCode) { this.countryCode = countryCode; }
-    public String getApiKey() { return apiKey; }
-    public void setApiKey(String apiKey) { this.apiKey = apiKey; }
+    public String getApiKeyHash() { return apiKeyHash; }
+    public void setApiKeyHash(String apiKeyHash) { this.apiKeyHash = apiKeyHash; }
+    public Instant getApiKeyRotatedAt() { return apiKeyRotatedAt; }
+    public void setApiKeyRotatedAt(Instant apiKeyRotatedAt) { this.apiKeyRotatedAt = apiKeyRotatedAt; }
 }

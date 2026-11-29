@@ -4,15 +4,20 @@ import io.carabo.core.entity.Document;
 import io.carabo.core.entity.DocumentLine;
 import io.carabo.core.entity.DocumentTax;
 import io.carabo.core.enums.DocumentType;
+import io.carabo.core.validation.PeruTaxRules;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.format.DateTimeFormatter;
+import java.time.ZoneId;
 
 /**
  * Generates UBL 2.1 XML compliant with SUNAT Peru electronic invoicing.
  * Supports: Invoice (01), Receipt/Boleta (03), CreditNote (07), DebitNote (08).
  */
 public class UblBuilder {
+
+    private static final UblSchemaValidator SCHEMA_VALIDATOR = new UblSchemaValidator();
 
     private static final String UBL_NS = "urn:oasis:names:specification:ubl:schema:xsd:Invoice-2";
     private static final String CN_NS = "urn:oasis:names:specification:ubl:schema:xsd:CreditNote-2";
@@ -24,14 +29,18 @@ public class UblBuilder {
     private static final String SUNAT_NS = "urn:sunat:names:specification:ubl:peru:schema:xsd:SunatAggregateComponents-1";
 
     private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ISO_LOCAL_DATE;
+    private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("HH:mm:ssXXX");
+    private static final ZoneId PERU_ZONE = ZoneId.of("America/Lima");
 
     public String build(Document doc) {
-        return switch (doc.getDocType()) {
+        String xml = switch (doc.getDocType()) {
             case INVOICE, RECEIPT -> buildInvoice(doc);
             case CREDIT_NOTE -> buildCreditNote(doc);
             case DEBIT_NOTE -> buildDebitNote(doc);
             default -> throw new IllegalArgumentException("Unsupported doc type for UBL: " + doc.getDocType());
         };
+        SCHEMA_VALIDATOR.validate(xml, doc.getDocType());
+        return xml;
     }
 
     private String buildInvoice(Document doc) {
@@ -45,14 +54,16 @@ public class UblBuilder {
         appendUblVersion(xml);
         appendId(xml, doc);
         appendIssueDate(xml, doc);
+        appendIssueTime(xml, doc);
         appendDueDate(xml, doc);
         appendInvoiceTypeCode(xml, doc);
         appendCurrency(xml, doc);
         appendSignature(xml, doc);
         appendSupplier(xml, doc);
         appendCustomer(xml, doc);
+        appendPaymentTerms(xml, doc);
         appendTaxTotal(xml, doc);
-        appendLegalMonetaryTotal(xml, doc);
+        appendMonetaryTotal(xml, doc, "LegalMonetaryTotal");
         appendLines(xml, doc, "InvoiceLine");
 
         xml.append("</Invoice>");
@@ -70,13 +81,14 @@ public class UblBuilder {
         appendUblVersion(xml);
         appendId(xml, doc);
         appendIssueDate(xml, doc);
+        appendIssueTime(xml, doc);
         appendCurrency(xml, doc);
 
         // Discrepancy response
         xml.append("  <cac:DiscrepancyResponse>\n");
         xml.append("    <cbc:ReferenceID>").append(doc.getRefSeries()).append("-")
             .append(String.format("%08d", doc.getRefNumber())).append("</cbc:ReferenceID>\n");
-        xml.append("    <cbc:ResponseCode>01</cbc:ResponseCode>\n"); // 01=Anulación
+        xml.append("    <cbc:ResponseCode>").append(doc.getRefReasonCode()).append("</cbc:ResponseCode>\n");
         xml.append("    <cbc:Description>").append(escapeXml(doc.getRefReason())).append("</cbc:Description>\n");
         xml.append("  </cac:DiscrepancyResponse>\n");
 
@@ -93,7 +105,7 @@ public class UblBuilder {
         appendSupplier(xml, doc);
         appendCustomer(xml, doc);
         appendTaxTotal(xml, doc);
-        appendLegalMonetaryTotal(xml, doc);
+        appendMonetaryTotal(xml, doc, "LegalMonetaryTotal");
         appendLines(xml, doc, "CreditNoteLine");
 
         xml.append("</CreditNote>");
@@ -111,13 +123,14 @@ public class UblBuilder {
         appendUblVersion(xml);
         appendId(xml, doc);
         appendIssueDate(xml, doc);
+        appendIssueTime(xml, doc);
         appendCurrency(xml, doc);
 
         // Discrepancy response
         xml.append("  <cac:DiscrepancyResponse>\n");
         xml.append("    <cbc:ReferenceID>").append(doc.getRefSeries()).append("-")
             .append(String.format("%08d", doc.getRefNumber())).append("</cbc:ReferenceID>\n");
-        xml.append("    <cbc:ResponseCode>01</cbc:ResponseCode>\n");
+        xml.append("    <cbc:ResponseCode>").append(doc.getRefReasonCode()).append("</cbc:ResponseCode>\n");
         xml.append("    <cbc:Description>").append(escapeXml(doc.getRefReason())).append("</cbc:Description>\n");
         xml.append("  </cac:DiscrepancyResponse>\n");
 
@@ -134,7 +147,7 @@ public class UblBuilder {
         appendSupplier(xml, doc);
         appendCustomer(xml, doc);
         appendTaxTotal(xml, doc);
-        appendLegalMonetaryTotal(xml, doc);
+        appendMonetaryTotal(xml, doc, "RequestedMonetaryTotal");
         appendLines(xml, doc, "DebitNoteLine");
 
         xml.append("</DebitNote>");
@@ -148,6 +161,7 @@ public class UblBuilder {
         xml.append("  xmlns:cbc=\"").append(CBC).append("\"\n");
         xml.append("  xmlns:ext=\"").append(EXT).append("\"\n");
         xml.append("  xmlns:ds=\"").append(DS).append("\"\n");
+        xml.append("  xmlns:carabo=\"urn:carabo:ubl:placeholder\"\n");
         xml.append("  xmlns:sac=\"").append(SUNAT_NS).append("\"");
     }
 
@@ -155,7 +169,7 @@ public class UblBuilder {
         xml.append("  <ext:UBLExtensions>\n");
         xml.append("    <ext:UBLExtension>\n");
         xml.append("      <ext:ExtensionContent>\n");
-        xml.append("        <!-- Signature placeholder -->\n");
+        xml.append("        <carabo:SignaturePlaceholder/>\n");
         xml.append("      </ext:ExtensionContent>\n");
         xml.append("    </ext:UBLExtension>\n");
         xml.append("  </ext:UBLExtensions>\n");
@@ -174,9 +188,35 @@ public class UblBuilder {
         xml.append("  <cbc:IssueDate>").append(doc.getIssueDate().format(DATE_FMT)).append("</cbc:IssueDate>\n");
     }
 
+    private void appendIssueTime(StringBuilder xml, Document doc) {
+        if (doc.getCreatedAt() != null) {
+            xml.append("  <cbc:IssueTime>")
+                .append(doc.getCreatedAt().atZone(PERU_ZONE).format(TIME_FMT))
+                .append("</cbc:IssueTime>\n");
+        }
+    }
+
     private void appendDueDate(StringBuilder xml, Document doc) {
         if (doc.getDueDate() != null) {
             xml.append("  <cbc:DueDate>").append(doc.getDueDate().format(DATE_FMT)).append("</cbc:DueDate>\n");
+        }
+    }
+
+    private void appendPaymentTerms(StringBuilder xml, Document doc) {
+        if (doc.getDocType() != DocumentType.INVOICE) return;
+        xml.append("  <cac:PaymentTerms><cbc:ID>FormaPago</cbc:ID><cbc:PaymentMeansID>")
+            .append(doc.getDueDate() == null ? "Contado" : "Credito")
+            .append("</cbc:PaymentMeansID>");
+        if (doc.getDueDate() != null) {
+            xml.append("<cbc:Amount currencyID=\"").append(escapeXml(doc.getCurrency())).append("\">")
+                .append(doc.getTotal().setScale(2, RoundingMode.HALF_UP).toPlainString()).append("</cbc:Amount>");
+        }
+        xml.append("</cac:PaymentTerms>\n");
+        if (doc.getDueDate() != null) {
+            xml.append("  <cac:PaymentTerms><cbc:ID>FormaPago</cbc:ID><cbc:PaymentMeansID>Cuota001</cbc:PaymentMeansID>")
+                .append("<cbc:Amount currencyID=\"").append(escapeXml(doc.getCurrency())).append("\">")
+                .append(doc.getTotal().setScale(2, RoundingMode.HALF_UP).toPlainString()).append("</cbc:Amount>")
+                .append("<cbc:PaymentDueDate>").append(doc.getDueDate()).append("</cbc:PaymentDueDate></cac:PaymentTerms>\n");
         }
     }
 
@@ -250,18 +290,21 @@ public class UblBuilder {
             .append(doc.getIgvAmount().add(doc.getIscAmount() != null ? doc.getIscAmount() : BigDecimal.ZERO)).append("</cbc:TaxAmount>\n");
 
         for (DocumentTax tax : doc.getTaxes()) {
+            var profile = PeruTaxRules.profileByTaxCode(tax.getTaxCode());
             xml.append("    <cac:TaxSubtotal>\n");
             xml.append("      <cbc:TaxableAmount currencyID=\"").append(doc.getCurrency()).append("\">")
                 .append(tax.getTaxBase()).append("</cbc:TaxableAmount>\n");
             xml.append("      <cbc:TaxAmount currencyID=\"").append(doc.getCurrency()).append("\">")
                 .append(tax.getTaxAmount()).append("</cbc:TaxAmount>\n");
             xml.append("      <cac:TaxCategory>\n");
-            xml.append("        <cbc:ID schemeID=\"UN/ECE 5305\">S</cbc:ID>\n");
+            xml.append("        <cbc:ID schemeID=\"UN/ECE 5305\">")
+                .append(profile != null ? profile.categoryCode() : "S").append("</cbc:ID>\n");
             xml.append("        <cbc:Percent>").append(tax.getTaxRate()).append("</cbc:Percent>\n");
             xml.append("        <cac:TaxScheme>\n");
             xml.append("          <cbc:ID>").append(tax.getTaxCode()).append("</cbc:ID>\n");
             xml.append("          <cbc:Name>").append(tax.getTaxName()).append("</cbc:Name>\n");
-            xml.append("          <cbc:TaxTypeCode>VAT</cbc:TaxTypeCode>\n");
+            xml.append("          <cbc:TaxTypeCode>")
+                .append(profile != null ? profile.taxTypeCode() : "VAT").append("</cbc:TaxTypeCode>\n");
             xml.append("        </cac:TaxScheme>\n");
             xml.append("      </cac:TaxCategory>\n");
             xml.append("    </cac:TaxSubtotal>\n");
@@ -270,8 +313,8 @@ public class UblBuilder {
         xml.append("  </cac:TaxTotal>\n");
     }
 
-    private void appendLegalMonetaryTotal(StringBuilder xml, Document doc) {
-        xml.append("  <cac:LegalMonetaryTotal>\n");
+    private void appendMonetaryTotal(StringBuilder xml, Document doc, String element) {
+        xml.append("  <cac:").append(element).append(">\n");
         xml.append("    <cbc:LineExtensionAmount currencyID=\"").append(doc.getCurrency()).append("\">")
             .append(doc.getTaxBase()).append("</cbc:LineExtensionAmount>\n");
         xml.append("    <cbc:TaxInclusiveAmount currencyID=\"").append(doc.getCurrency()).append("\">")
@@ -282,15 +325,22 @@ public class UblBuilder {
         }
         xml.append("    <cbc:PayableAmount currencyID=\"").append(doc.getCurrency()).append("\">")
             .append(doc.getTotal()).append("</cbc:PayableAmount>\n");
-        xml.append("  </cac:LegalMonetaryTotal>\n");
+        xml.append("  </cac:").append(element).append(">\n");
     }
 
     private void appendLines(StringBuilder xml, Document doc, String lineTag) {
         for (DocumentLine line : doc.getLines()) {
+            var profile = PeruTaxRules.profile(line.getAffectationCode());
             xml.append("  <cac:").append(lineTag).append(">\n");
             xml.append("    <cbc:ID>").append(line.getLineNumber()).append("</cbc:ID>\n");
-            xml.append("    <cbc:InvoicedQuantity unitCode=\"").append(line.getUnitCode()).append("\">")
-                .append(line.getQuantity()).append("</cbc:InvoicedQuantity>\n");
+            String quantityElement = switch (lineTag) {
+                case "CreditNoteLine" -> "CreditedQuantity";
+                case "DebitNoteLine" -> "DebitedQuantity";
+                default -> "InvoicedQuantity";
+            };
+            xml.append("    <cbc:").append(quantityElement).append(" unitCode=\"")
+                .append(line.getUnitCode()).append("\">").append(line.getQuantity())
+                .append("</cbc:").append(quantityElement).append(">\n");
             xml.append("    <cbc:LineExtensionAmount currencyID=\"").append(doc.getCurrency()).append("\">")
                 .append(line.getTaxBase()).append("</cbc:LineExtensionAmount>\n");
 
@@ -298,7 +348,7 @@ public class UblBuilder {
             xml.append("    <cac:PricingReference>\n");
             xml.append("      <cac:AlternativeConditionPrice>\n");
             xml.append("        <cbc:PriceAmount currencyID=\"").append(doc.getCurrency()).append("\">")
-                .append(line.getGrossPrice()).append("</cbc:PriceAmount>\n");
+                .append(fiscalPrice(line.getGrossPrice())).append("</cbc:PriceAmount>\n");
             xml.append("        <cbc:PriceTypeCode>01</cbc:PriceTypeCode>\n");
             xml.append("      </cac:AlternativeConditionPrice>\n");
             xml.append("    </cac:PricingReference>\n");
@@ -313,10 +363,14 @@ public class UblBuilder {
             xml.append("        <cbc:TaxAmount currencyID=\"").append(doc.getCurrency()).append("\">")
                 .append(line.getIgvAmount()).append("</cbc:TaxAmount>\n");
             xml.append("        <cac:TaxCategory>\n");
-            xml.append("          <cbc:ID schemeID=\"UN/ECE 5305\">S</cbc:ID>\n");
+            xml.append("          <cbc:ID schemeID=\"UN/ECE 5305\">")
+                .append(profile != null ? profile.categoryCode() : "S").append("</cbc:ID>\n");
             xml.append("          <cbc:Percent>").append(line.getIgvRate()).append("</cbc:Percent>\n");
             xml.append("          <cbc:TaxExemptionReasonCode>").append(line.getAffectationCode()).append("</cbc:TaxExemptionReasonCode>\n");
-            xml.append("          <cac:TaxScheme><cbc:ID>1000</cbc:ID><cbc:Name>IGV</cbc:Name><cbc:TaxTypeCode>VAT</cbc:TaxTypeCode></cac:TaxScheme>\n");
+            xml.append("          <cac:TaxScheme><cbc:ID>").append(profile != null ? profile.taxCode() : "1000")
+                .append("</cbc:ID><cbc:Name>").append(profile != null ? profile.taxName() : "IGV")
+                .append("</cbc:Name><cbc:TaxTypeCode>").append(profile != null ? profile.taxTypeCode() : "VAT")
+                .append("</cbc:TaxTypeCode></cac:TaxScheme>\n");
             xml.append("        </cac:TaxCategory>\n");
             xml.append("      </cac:TaxSubtotal>\n");
             xml.append("    </cac:TaxTotal>\n");
@@ -332,11 +386,15 @@ public class UblBuilder {
             // Price
             xml.append("    <cac:Price>\n");
             xml.append("      <cbc:PriceAmount currencyID=\"").append(doc.getCurrency()).append("\">")
-                .append(line.getUnitPrice()).append("</cbc:PriceAmount>\n");
+                .append(fiscalPrice(line.getUnitPrice())).append("</cbc:PriceAmount>\n");
             xml.append("    </cac:Price>\n");
 
             xml.append("  </cac:").append(lineTag).append(">\n");
         }
+    }
+
+    private static String fiscalPrice(BigDecimal value) {
+        return (value.scale() > 10 ? value.setScale(10, RoundingMode.HALF_UP) : value).toPlainString();
     }
 
     private String escapeXml(String s) {
