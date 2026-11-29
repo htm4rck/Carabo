@@ -5,6 +5,8 @@ import { Router } from '@angular/router';
 import { Observable, map, of, switchMap, tap, timeout } from 'rxjs';
 import { environment } from '../../../environments/environment';
 
+import { ProtectedLoginClient } from '@tordo-io/login-ui';
+
 import { SessionContextService } from './session-context.service';
 
 const TOKEN_KEY = 'carabo.accessToken';
@@ -68,6 +70,7 @@ export interface AuthSession {
 @Injectable({ providedIn: 'root' })
 export class AuthService {
   private readonly http = inject(HttpClient);
+  private readonly protectedLogin = inject(ProtectedLoginClient);
   private readonly context = inject(SessionContextService);
   private readonly router = inject(Router);
   private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
@@ -91,12 +94,11 @@ export class AuthService {
   }
 
   login(user: string, password: string): Observable<LoginResponse> {
-    return this.http
-      .post<LoginResponse>(
-        `${environment.authUrl}/auth/login`,
-        { user: user.trim(), password },
-        { headers: new HttpHeaders({ signature: environment.authSignature }) },
-      )
+    return this.protectedLogin.login<LoginResponse>({ user: user.trim(), password }, {
+      keyUrl: `${environment.authUrl}/auth/login-key`,
+      loginUrl: `${environment.authUrl}/auth/login/encrypted`,
+      audience: 'tordo.admin.login', session: 'bearer',
+    }, { signature: environment.authSignature })
       .pipe(
         timeout(15000),
         switchMap((response) => {
