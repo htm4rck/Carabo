@@ -1,0 +1,646 @@
+<div class="breadcrumb-area">
+  <h1>Configuración de Empresas</h1>
+  <p class="gray-color">Gestión de facturación electrónica por empresa</p>
+</div>
+
+<mat-card>
+  <mat-card-header
+    class="d-flex align-items-center justify-content-space-between"
+    style="padding: 20px 20px 0"
+  >
+    <h3 style="margin: 0; font-size: 16px">Empresas configuradas</h3>
+    <span class="auth-context"
+      ><mat-icon>verified_user</mat-icon> Empresas habilitadas por Tordo Auth</span
+    >
+  </mat-card-header>
+  <mat-card-content style="padding: 20px">
+    @if (loading) {
+      <div class="state-panel" role="status" aria-live="polite">
+        <mat-icon>hourglass_top</mat-icon>
+        <p>Cargando configuración…</p>
+      </div>
+    } @else if (loadError) {
+      <div class="state-panel state-error" role="alert">
+        <mat-icon>cloud_off</mat-icon>
+        <h2>No pudimos cargar las empresas</h2>
+        <p>La configuración permanece intacta.</p>
+        <button type="button" mat-stroked-button (click)="loadTenants()">
+          <mat-icon>refresh</mat-icon> Reintentar
+        </button>
+      </div>
+    } @else {
+      <div class="table-scroll">
+        <table
+          mat-table
+          [dataSource]="empresas"
+          class="w-100"
+          aria-label="Configuración de empresas"
+        >
+          <ng-container matColumnDef="businessCode">
+            <th mat-header-cell *matHeaderCellDef>Código</th>
+            <td mat-cell *matCellDef="let e">{{ e.businessCode }}</td>
+          </ng-container>
+          <ng-container matColumnDef="businessName">
+            <th mat-header-cell *matHeaderCellDef>Empresa</th>
+            <td mat-cell *matCellDef="let e">{{ e.businessName || e.issuerName }}</td>
+          </ng-container>
+          <ng-container matColumnDef="sendMode">
+            <th mat-header-cell *matHeaderCellDef>Modo</th>
+            <td mat-cell *matCellDef="let e">
+              <mat-chip-set>
+                <mat-chip [highlighted]="e.sendMode === 'OSE'">{{ e.sendMode }}</mat-chip>
+              </mat-chip-set>
+            </td>
+          </ng-container>
+          <ng-container matColumnDef="environment">
+            <th mat-header-cell *matHeaderCellDef>Ambiente</th>
+            <td mat-cell *matCellDef="let e">
+              <span class="env-badge" [attr.data-env]="e.environment">{{ e.environment }}</span>
+            </td>
+          </ng-container>
+          <ng-container matColumnDef="certificate">
+            <th mat-header-cell *matHeaderCellDef>Certificado</th>
+            <td mat-cell *matCellDef="let e">
+              <span class="certificate-status" [class.missing]="!e.certificateFile"
+                ><mat-icon> {{ e.certificateFile ? 'verified' : 'warning' }} </mat-icon
+                >{{ e.certificateFile ? 'Configurado' : 'Pendiente' }}</span
+              >
+              @if (e.certificateValidTo) {
+                <small class="gray-color">{{ e.certificateValidTo }}</small>
+              }
+            </td>
+          </ng-container>
+          <ng-container matColumnDef="status">
+            <th mat-header-cell *matHeaderCellDef>Estado</th>
+            <td mat-cell *matCellDef="let e">
+              <span class="badge" [class.active]="e.active">{{
+                e.active ? 'Activo' : 'Inactivo'
+              }}</span>
+            </td>
+          </ng-container>
+          <ng-container matColumnDef="readiness">
+            <th mat-header-cell *matHeaderCellDef>Preparación SUNAT</th>
+            <td mat-cell *matCellDef="let e">
+              @if (readinessLoading[e.businessCode]) {
+                <span class="readiness-state pending"><mat-icon>sync</mat-icon>Comprobando…</span>
+              } @else if (readiness[e.businessCode]; as state) {
+                <button
+                  type="button"
+                  class="readiness-trigger"
+                  [class.ready]="state.ready"
+                  (click)="showReadiness(e)"
+                  [attr.aria-label]="readinessLabel(state)"
+                >
+                  <mat-icon>{{ state.ready ? 'task_alt' : 'error_outline' }}</mat-icon>
+                  <span
+                    ><strong>{{
+                      state.ready ? 'Listo para E2E' : state.blockers + ' pendientes'
+                    }}</strong
+                    ><small>Ver preflight fiscal</small></span
+                  >
+                </button>
+              } @else {
+                <button
+                  type="button"
+                  class="readiness-trigger unavailable"
+                  (click)="loadReadiness(e)"
+                >
+                  <mat-icon>refresh</mat-icon
+                  ><span><strong>No disponible</strong><small>Volver a comprobar</small></span>
+                </button>
+              }
+            </td>
+          </ng-container>
+          <ng-container matColumnDef="actions">
+            <th mat-header-cell *matHeaderCellDef>Acciones</th>
+            <td mat-cell *matCellDef="let e">
+              <div class="row-actions">
+                <button
+                  mat-icon-button
+                  matTooltip="Configurar empresa"
+                  [attr.aria-label]="'Configurar ' + (e.businessName || e.businessCode)"
+                  [disabled]="isBusy(e.id)"
+                  (click)="editTenant(e)"
+                >
+                  <mat-icon>settings</mat-icon>
+                </button>
+                <button
+                  mat-icon-button
+                  matTooltip="Subir certificado"
+                  [attr.aria-label]="'Subir certificado de ' + (e.businessName || e.businessCode)"
+                  [disabled]="isBusy(e.id)"
+                  (click)="prepareCertificate(e)"
+                >
+                  <mat-icon>upload_file</mat-icon>
+                </button>
+              </div>
+            </td>
+          </ng-container>
+          <tr mat-header-row *matHeaderRowDef="displayedColumns"></tr>
+          <tr mat-row *matRowDef="let row; columns: displayedColumns"></tr>
+        </table>
+      </div>
+
+      @if (empresas.length === 0) {
+        <div class="state-panel">
+          <mat-icon>business</mat-icon>
+          <h2>No hay empresas disponibles</h2>
+          <p>Solicita en Tordo Auth el acceso de una empresa a Carabo.</p>
+        </div>
+      }
+    }
+
+    @if (readinessTenant && selectedReadiness) {
+      <section class="action-panel readiness-panel" aria-labelledby="readiness-title">
+        <div class="panel-heading">
+          <div>
+            <h2 id="readiness-title">
+              Preflight fiscal de {{ readinessTenant.businessName || readinessTenant.businessCode }}
+            </h2>
+            <p>
+              {{
+                selectedReadiness.ready
+                  ? 'Carabo tiene lo necesario para ejecutar una emisión real.'
+                  : 'Resuelve los requisitos obligatorios antes de enviar el primer comprobante.'
+              }}
+            </p>
+          </div>
+          <button
+            type="button"
+            mat-icon-button
+            aria-label="Cerrar preflight"
+            (click)="closeReadiness()"
+          >
+            <mat-icon>close</mat-icon>
+          </button>
+        </div>
+        <div class="readiness-summary" [class.ready]="selectedReadiness.ready" role="status">
+          <mat-icon>{{ selectedReadiness.ready ? 'verified' : 'rule' }}</mat-icon>
+          <div>
+            <strong>{{
+              selectedReadiness.ready
+                ? 'Ruta fiscal preparada'
+                : selectedReadiness.blockers + ' requisitos obligatorios pendientes'
+            }}</strong>
+            <span>{{ selectedReadiness.environment }} · {{ selectedReadiness.sendMode }}</span>
+          </div>
+        </div>
+        <ul class="readiness-list">
+          @for (check of selectedReadiness.checks; track check.code) {
+            <li [class.complete]="check.ready" [class.optional]="!check.required">
+              <mat-icon>{{
+                check.ready ? 'check_circle' : check.required ? 'radio_button_unchecked' : 'info'
+              }}</mat-icon>
+              <div>
+                <strong>{{ check.label }}</strong
+                ><span>{{ check.detail }}</span>
+              </div>
+              @if (!check.required) {
+                <small>Opcional</small>
+              }
+            </li>
+          }
+        </ul>
+        <div class="panel-actions">
+          <button type="button" mat-stroked-button (click)="loadReadiness(readinessTenant)">
+            <mat-icon>refresh</mat-icon>Comprobar de nuevo
+          </button>
+          @if (!selectedReadiness.ready) {
+            <button type="button" mat-raised-button color="primary" (click)="editFromReadiness()">
+              <mat-icon>settings</mat-icon>Completar configuración
+            </button>
+          }
+        </div>
+      </section>
+    }
+
+    @if (editingTenant && draft) {
+      <section class="action-panel" aria-labelledby="tenant-editor-title">
+        <div class="panel-heading">
+          <div>
+            <h2 id="tenant-editor-title">
+              Configurar {{ editingTenant.businessName || editingTenant.businessCode }}
+            </h2>
+            <p>Actualiza la identidad fiscal, el canal de envío y las series documentales.</p>
+          </div>
+          <button
+            type="button"
+            mat-icon-button
+            aria-label="Cerrar configuración"
+            (click)="closePanels()"
+          >
+            <mat-icon>close</mat-icon>
+          </button>
+        </div>
+        <section class="credentials-panel" aria-labelledby="credentials-title">
+          <h3 id="credentials-title">Credenciales de esta empresa</h3>
+          <p>
+            Puedes completar todos estos datos en pantalla o importar un archivo TXT. Los valores
+            guardados permanecen ocultos por seguridad.
+          </p>
+          @if (credentialsLoading) {
+            <p role="status">Consultando credenciales…</p>
+          }
+          @if (credentialError) {
+            <p class="credential-error" role="alert">{{ credentialError }}</p>
+          }
+          @if (credentialMessage) {
+            <p class="credential-success" role="status">{{ credentialMessage }}</p>
+          }
+          @if (credentials; as state) {
+            @if (!state.storageReady) {
+              <p class="credential-error" role="alert">
+                El almacén seguro no está disponible. Contacta al administrador de la plataforma
+                para habilitar el guardado.
+              </p>
+            }
+            <div class="credential-cards">
+              @for (group of credentialGroups; track group.key) {
+                <article
+                  class="credential-card"
+                  [class.editing]="editingCredentialGroup === group.key"
+                  [attr.aria-labelledby]="'credential-title-' + group.key"
+                >
+                  <h4 [id]="'credential-title-' + group.key">{{ group.title }}</h4>
+                  <p class="credential-description">{{ group.description }}</p>
+                  <dl class="credential-summary">
+                    @for (field of group.fields; track field.key) {
+                      <div>
+                        <dt>{{ field.label }}</dt>
+                        <dd
+                          class="credential-status"
+                          [class.complete]="state.fields[field.key].usable"
+                          [class.invalid]="
+                            state.fields[field.key].configured && !state.fields[field.key].usable
+                          "
+                        >
+                          <span class="credential-status-dot" aria-hidden="true"></span>
+                          {{
+                            state.fields[field.key].usable
+                              ? 'Guardado'
+                              : state.fields[field.key].configured
+                                ? 'Revisar'
+                                : 'Sin registrar'
+                          }}
+                        </dd>
+                      </div>
+                    }
+                  </dl>
+                  @if (editingCredentialGroup === group.key) {
+                    <form (ngSubmit)="saveCredentials()" autocomplete="off">
+                      <fieldset
+                        class="credential-fieldset"
+                        [disabled]="credentialsSaving || saving || !state.storageReady"
+                      >
+                        <legend class="sr-only">Actualizar {{ group.title }}</legend>
+                        <p class="credential-edit-hint">
+                          Completa los datos que quieras guardar. Si dejas un campo vacío, se
+                          conserva su valor actual.
+                        </p>
+                        @for (field of group.fields; track field.key) {
+                          <label [for]="'credential-' + field.key">{{
+                            state.fields[field.key].configured
+                              ? field.replacementLabel
+                              : field.label
+                          }}</label>
+                          <input
+                            [type]="field.secret ? 'password' : 'text'"
+                            [name]="field.key"
+                            [attr.name]="field.key"
+                            [id]="'credential-' + field.key"
+                            [(ngModel)]="credentialValues[field.key]"
+                            [maxlength]="field.max"
+                            [autocomplete]="field.secret ? 'new-password' : 'off'"
+                            spellcheck="false"
+                            autocapitalize="off"
+                          />
+                        }
+                        <div class="credential-actions">
+                          <button
+                            type="button"
+                            mat-button
+                            (click)="cancelCredentialEdit()"
+                            [disabled]="credentialsSaving"
+                          >
+                            Cancelar
+                          </button>
+                          <button
+                            type="submit"
+                            mat-raised-button
+                            color="primary"
+                            [disabled]="!canSaveCredentials()"
+                          >
+                            {{ credentialsSaving ? 'Guardando…' : 'Guardar cambios' }}
+                          </button>
+                        </div>
+                      </fieldset>
+                    </form>
+                  } @else {
+                    <button
+                      type="button"
+                      mat-stroked-button
+                      class="credential-card-action"
+                      [id]="'credential-action-' + group.key"
+                      [attr.aria-label]="
+                        (credentialGroupHasValue(group) ? 'Actualizar ' : 'Configurar ') +
+                        group.title
+                      "
+                      [disabled]="credentialsSaving || saving || !state.storageReady"
+                      (click)="editCredentialGroup(group.key)"
+                    >
+                      {{ credentialGroupHasValue(group) ? 'Actualizar' : 'Configurar' }}
+                    </button>
+                  }
+                </article>
+              }
+            </div>
+            <p class="credential-state-help">
+              Guardado indica que Carabo puede leer el dato. La autenticación se comprueba al usar
+              SUNAT o el proveedor OSE.
+            </p>
+            <div class="credential-file-choice">
+              <div>
+                <h4>¿Prefieres usar un archivo?</h4>
+                <p>El TXT permite cargar o actualizar estos mismos datos en una sola operación.</p>
+              </div>
+              <button
+                type="button"
+                mat-stroked-button
+                (click)="toggleCredentialImport()"
+                [attr.aria-expanded]="credentialImportOpen"
+                aria-controls="credential-import"
+                [disabled]="credentialsSaving || saving"
+              >
+                {{ credentialImportOpen ? 'Cerrar importación' : 'Importar TXT' }}
+              </button>
+            </div>
+            @if (credentialImportOpen) {
+              <div
+                class="credential-import"
+                id="credential-import"
+                role="region"
+                aria-label="Importar credenciales desde TXT"
+              >
+                <div>
+                  <h4>Descarga y completa la plantilla</h4>
+                  <p>
+                    La descarga siempre está vacía y nunca incluye los valores guardados. En el TXT,
+                    los campos vacíos conservan los datos actuales.
+                  </p>
+                  <button type="button" mat-stroked-button (click)="downloadCredentialTemplate()">
+                    Descargar plantilla vacía
+                  </button>
+                </div>
+                <div>
+                  <label for="credential-file">Archivo de credenciales</label>
+                  <input
+                    id="credential-file"
+                    type="file"
+                    accept=".txt,text/plain"
+                    aria-describedby="credential-file-hint"
+                    (change)="selectCredentialFile($event)"
+                    [disabled]="credentialsSaving || saving || !state.storageReady"
+                  />
+                  <small id="credential-file-hint"
+                    >UTF-8, hasta 16 KB. Una línea CAMPO=valor; conserva los signos = al final de
+                    las claves.</small
+                  >
+                  <button
+                    type="button"
+                    mat-raised-button
+                    color="primary"
+                    (click)="importCredentials()"
+                    [disabled]="
+                      !credentialFile || credentialsSaving || saving || !state.storageReady
+                    "
+                  >
+                    {{ credentialsSaving ? 'Importando…' : 'Importar credenciales' }}
+                  </button>
+                </div>
+              </div>
+            }
+          }
+        </section>
+        <form #tenantForm="ngForm" (ngSubmit)="saveTenant()">
+          <div class="form-grid">
+            <label
+              >Razón social
+              <input
+                name="businessName"
+                [(ngModel)]="draft.businessName"
+                maxlength="300"
+                required
+              />
+            </label>
+            <label
+              >RUC del emisor
+              <input
+                name="issuerRuc"
+                [(ngModel)]="draft.issuerRuc"
+                inputmode="numeric"
+                pattern="[0-9]{11}"
+                maxlength="11"
+                required
+              />
+              <small>Debe contener exactamente 11 dígitos.</small>
+            </label>
+            <label
+              >Nombre fiscal
+              <input name="issuerName" [(ngModel)]="draft.issuerName" maxlength="300" required />
+            </label>
+            <label
+              >Nombre comercial
+              <input name="issuerTrade" [(ngModel)]="draft.issuerTrade" maxlength="300" />
+            </label>
+            <label class="wide"
+              >Dirección fiscal
+              <input name="issuerAddress" [(ngModel)]="draft.issuerAddress" maxlength="500" />
+            </label>
+            <label
+              >Ubigeo
+              <input
+                name="issuerUbigeo"
+                [(ngModel)]="draft.issuerUbigeo"
+                inputmode="numeric"
+                pattern="[0-9]{6}"
+                maxlength="6"
+              />
+            </label>
+            <label
+              >Canal de envío
+              <select name="sendMode" [(ngModel)]="draft.sendMode" required>
+                <option value="SUNAT_DIRECT">SUNAT directo</option>
+                <option value="OSE">OSE</option>
+              </select>
+            </label>
+            <label
+              >Ambiente
+              <select name="environment" [(ngModel)]="draft.environment" required>
+                <option value="BETA">Beta</option>
+                <option value="HOMOLOGATION">Homologación</option>
+                <option value="PRODUCTION">Producción</option>
+              </select>
+            </label>
+            @if (draft.sendMode === 'OSE') {
+              <label class="wide"
+                >URL HTTPS del adaptador OSE
+                <input
+                  name="oseBaseUrl"
+                  [(ngModel)]="draft.oseBaseUrl"
+                  type="url"
+                  maxlength="500"
+                  required
+                  placeholder="https://ose-proveedor.example/api"
+                />
+                <small>Debe implementar el contrato Carabo OSE Gateway v1.</small>
+              </label>
+            }
+            <label
+              >Serie de facturas
+              <input
+                name="invoiceSeries"
+                [(ngModel)]="draft.invoiceSeries"
+                maxlength="10"
+                required
+              />
+            </label>
+            <label
+              >Serie de boletas
+              <input
+                name="receiptSeries"
+                [(ngModel)]="draft.receiptSeries"
+                maxlength="10"
+                required
+              />
+            </label>
+            <label
+              >Serie de notas de crédito
+              <input
+                name="creditNoteSeries"
+                [(ngModel)]="draft.creditNoteSeries"
+                maxlength="10"
+                required
+              />
+            </label>
+            <label
+              >Serie de notas de débito
+              <input
+                name="debitNoteSeries"
+                [(ngModel)]="draft.debitNoteSeries"
+                maxlength="10"
+                required
+              />
+            </label>
+            <label class="wide"
+              >Webhook
+              <input
+                name="webhookUrl"
+                [(ngModel)]="draft.webhookUrl"
+                type="url"
+                maxlength="500"
+                placeholder="https://ejemplo.com/webhook"
+              />
+            </label>
+            <label
+              >Máximo de documentos diarios
+              <input
+                name="maxDocumentsPerDay"
+                [(ngModel)]="draft.maxDocumentsPerDay"
+                type="number"
+                min="1"
+                max="100000"
+                required
+              />
+            </label>
+          </div>
+          <div class="panel-actions">
+            <button
+              type="button"
+              mat-button
+              (click)="closePanels()"
+              [disabled]="saving || credentialsSaving"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              mat-raised-button
+              color="primary"
+              [disabled]="tenantForm.invalid || saving || credentialsSaving"
+            >
+              <mat-icon>{{ saving ? 'hourglass_top' : 'save' }}</mat-icon
+              >{{ saving ? 'Guardando…' : 'Guardar configuración' }}
+            </button>
+          </div>
+        </form>
+      </section>
+    }
+
+    @if (certificateTenant) {
+      <section class="action-panel certificate-panel" aria-labelledby="certificate-title">
+        <div class="panel-heading">
+          <div>
+            <h2 id="certificate-title">
+              Certificado de {{ certificateTenant.businessName || certificateTenant.businessCode }}
+            </h2>
+            <p>El archivo se valida antes de reemplazar el certificado actual.</p>
+          </div>
+          <button
+            type="button"
+            mat-icon-button
+            aria-label="Cerrar carga de certificado"
+            (click)="closePanels()"
+          >
+            <mat-icon>close</mat-icon>
+          </button>
+        </div>
+        <div class="certificate-grid">
+          <label
+            >Archivo PKCS#12
+            <input
+              type="file"
+              accept=".p12,.pfx,application/x-pkcs12"
+              (change)="selectCertificate($event)"
+            />
+            <small>Formato .p12 o .pfx; máximo 5 MB.</small>
+          </label>
+          <label
+            >Contraseña del certificado
+            <input
+              type="password"
+              [(ngModel)]="certificatePassword"
+              name="certificatePassword"
+              autocomplete="new-password"
+              maxlength="4096"
+            />
+            <small
+              >Se valida y se guarda cifrada junto con el certificado. Déjala vacía para usar la
+              contraseña ya configurada.</small
+            >
+          </label>
+        </div>
+        @if (selectedCertificate) {
+          <div class="selected-file">
+            <mat-icon>description</mat-icon><span>{{ selectedCertificate.name }}</span
+            ><small>{{ formatBytes(selectedCertificate.size) }}</small>
+          </div>
+        }
+        <div class="panel-actions">
+          <button type="button" mat-button (click)="closePanels()" [disabled]="uploading">
+            Cancelar
+          </button>
+          <button
+            type="button"
+            mat-raised-button
+            color="primary"
+            (click)="uploadCertificate()"
+            [disabled]="!canUploadCertificate() || uploading"
+          >
+            <mat-icon>{{ uploading ? 'hourglass_top' : 'verified_user' }}</mat-icon
+            >{{ uploading ? 'Validando…' : 'Validar y guardar' }}
+          </button>
+        </div>
+      </section>
+    }
+  </mat-card-content>
+</mat-card>
