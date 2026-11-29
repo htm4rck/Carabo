@@ -1,11 +1,9 @@
 import { isPlatformBrowser } from '@angular/common';
 import { HttpClient, HttpHeaders } from '@angular/common/http';
-import { DestroyRef, Injectable, PLATFORM_ID, inject, signal } from '@angular/core';
+import { DestroyRef, Injectable, Injector, PLATFORM_ID, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
-import { Observable, map, of, switchMap, tap, timeout } from 'rxjs';
+import { Observable, defer, map, of, switchMap, tap, timeout } from 'rxjs';
 import { environment } from '../../../environments/environment';
-
-import { ProtectedLoginClient } from '@tordo-io/login-ui';
 
 import { SessionContextService } from './session-context.service';
 
@@ -70,7 +68,7 @@ export interface AuthSession {
 @Injectable({ providedIn: 'root' })
 export class AuthService {
   private readonly http = inject(HttpClient);
-  private readonly protectedLogin = inject(ProtectedLoginClient);
+  private readonly injector = inject(Injector);
   private readonly context = inject(SessionContextService);
   private readonly router = inject(Router);
   private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
@@ -94,12 +92,13 @@ export class AuthService {
   }
 
   login(user: string, password: string): Observable<LoginResponse> {
-    return this.protectedLogin.login<LoginResponse>({ user: user.trim(), password }, {
+    // Load key wrapping only when an operator submits the login form.
+    return defer(() => import('@tordo-io/login-ui')).pipe(
+      switchMap(({ ProtectedLoginClient }) => this.injector.get(ProtectedLoginClient).login<LoginResponse>({ user: user.trim(), password }, {
       keyUrl: `${environment.authUrl}/auth/login-key`,
       loginUrl: `${environment.authUrl}/auth/login/encrypted`,
       audience: 'tordo.admin.login', session: 'bearer',
-    }, { signature: environment.authSignature })
-      .pipe(
+    }, { signature: environment.authSignature })),
         timeout(15000),
         switchMap((response) => {
           if (!response.success) throw new Error('No se pudo iniciar sesión.');
