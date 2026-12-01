@@ -1,3 +1,4 @@
+import { mockProtectedLogin } from './protected-login.fixture';
 import { test, expect, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 
@@ -51,35 +52,6 @@ async function setup(
     const url = new URL(route.request().url()),
       path = url.pathname;
     if (!['127.0.0.1', 'localhost'].includes(url.hostname)) return route.abort();
-    if (path === '/auth/login')
-      return route.fulfill({
-        json: {
-          success: true,
-          data: {
-            auth: { token, expiresAt: new Date(Date.now() + 1800000).toISOString() },
-            user: {
-              userCode: 'U11111111111',
-              nif: '11111111111',
-              firstName: 'Test',
-              lastName: 'User',
-              email: 'fixture@example.invalid',
-              isActive: true,
-              isVerified: true,
-            },
-            businesses: [
-              {
-                businessCode: 'B11111111111',
-                defaultRoleCode: 'ADMIN_Carabo',
-                isActive: true,
-                business: { businessName: 'Company one' },
-              },
-            ],
-            applications: [],
-            licenses: [],
-            licenseType: 'professional',
-          },
-        },
-      });
     if (!path.startsWith('/carabo/api/')) return route.continue();
     if (path.endsWith('/access/businesses'))
       return route.fulfill({
@@ -138,6 +110,36 @@ async function setup(
     if (path.endsWith('/certificate')) return route.fulfill({ json: company('one') });
     return route.fulfill({ json: { items: [], total: 0, offset: 0, limit: 25 } });
   });
+  await mockProtectedLogin(page, (route) =>
+    route.fulfill({
+      json: {
+        success: true,
+        data: {
+          auth: { token, expiresAt: new Date(Date.now() + 1800000).toISOString() },
+          user: {
+            userCode: 'U11111111111',
+            nif: '11111111111',
+            firstName: 'Test',
+            lastName: 'User',
+            email: 'fixture@example.invalid',
+            isActive: true,
+            isVerified: true,
+          },
+          businesses: [
+            {
+              businessCode: 'B11111111111',
+              defaultRoleCode: 'ADMIN_Carabo',
+              isActive: true,
+              business: { businessName: 'Company one' },
+            },
+          ],
+          applications: [],
+          licenses: [],
+          licenseType: 'professional',
+        },
+      },
+    }),
+  );
   await page.goto('/carabo/ui/login');
   await page.locator('input[autocomplete="username"]').fill('fixture@example.invalid');
   await page.locator('input[autocomplete="current-password"]').fill('synthetic-password');

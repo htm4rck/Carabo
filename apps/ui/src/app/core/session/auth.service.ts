@@ -94,20 +94,27 @@ export class AuthService {
   login(user: string, password: string): Observable<LoginResponse> {
     // Load key wrapping only when an operator submits the login form.
     return defer(() => import('@tordo-io/login-ui')).pipe(
-      switchMap(({ ProtectedLoginClient }) => this.injector.get(ProtectedLoginClient).login<LoginResponse>({ user: user.trim(), password }, {
-      keyUrl: `${environment.authUrl}/auth/login-key`,
-      loginUrl: `${environment.authUrl}/auth/login/encrypted`,
-      audience: 'tordo.admin.login', session: 'bearer',
-    }, { signature: environment.authSignature })),
-        timeout(15000),
-        switchMap((response) => {
-          if (!response.success) throw new Error('No se pudo iniciar sesión.');
-          return this.loadBusinesses(response.data.auth.token).pipe(
-            tap((businesses) => this.applySession(response, businesses)),
-            map(() => response),
-          );
-        }),
-      );
+      switchMap(({ ProtectedLoginClient }) =>
+        this.injector.get(ProtectedLoginClient).login<LoginResponse>(
+          { user: user.trim(), password },
+          {
+            keyUrl: `${environment.authUrl}/auth/login-key`,
+            loginUrl: `${environment.authUrl}/auth/login/encrypted`,
+            audience: 'tordo.admin.login',
+            session: 'bearer',
+          },
+          { signature: environment.authSignature },
+        ),
+      ),
+      timeout(15000),
+      switchMap((response) => {
+        if (!response.success) throw new Error('No se pudo iniciar sesión.');
+        return this.loadBusinesses(response.data.auth.token).pipe(
+          tap((businesses) => this.applySession(response, businesses)),
+          map(() => response),
+        );
+      }),
+    );
   }
 
   /** Refresh saved sessions too: cached login roles are not the company catalog. */

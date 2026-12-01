@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { createHash } from 'node:crypto';
+import { mockProtectedLogin } from './protected-login.fixture';
 async function isolate(page: Page) {
   await page.route('**/*', (route) => {
     const url = new URL(route.request().url());
@@ -41,7 +42,7 @@ async function carabo(page: Page) {
   await isolate(page);
   const seen: { path: string; business: string | undefined }[] = [];
   let unauthorized = false;
-  await page.route('**/auth/login', (route) => route.fulfill({ json: profile() }));
+  await mockProtectedLogin(page, (route) => route.fulfill({ json: profile() }));
   await page.route('**/carabo/api/**', async (route) => {
     const path = new URL(route.request().url()).pathname,
       business = route.request().headers()['business-code'];
@@ -211,7 +212,7 @@ test('signs in when a previous Tordo cookie session requires its CSRF proof', as
     },
   ]);
   let verified = false;
-  await page.route('**/auth/login', async (route) => {
+  await mockProtectedLogin(page, async (route) => {
     const headers = await route.request().allHeaders();
     verified =
       headers['x-tordo-csrf'] === proof &&
