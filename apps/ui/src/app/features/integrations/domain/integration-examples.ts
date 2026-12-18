@@ -56,6 +56,7 @@ export function integrationExample(type: IntegrationDocumentType): Record<string
   const payload: Record<string, unknown> = {
     docType: type,
     series: receipt ? 'B001' : 'F001',
+    number: 18452,
     issueDate: date,
     currency: 'PEN',
     externalId,

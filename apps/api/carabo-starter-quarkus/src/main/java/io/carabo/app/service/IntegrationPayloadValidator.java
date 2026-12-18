@@ -16,15 +16,15 @@ import java.util.Set;
 @ApplicationScoped
 public class IntegrationPayloadValidator {
     private static final Set<String> DOCUMENT_TYPES = Set.of("01", "03", "07", "08");
-    private static final Set<String> AFFECTATION_CODES = Set.of("10", "20", "30", "40");
+    private static final Set<String> AFFECTATION_CODES = Set.of("10", "20", "30", "35", "40");
     private static final Set<String> CREDIT_REASON_CODES = Set.of("01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12", "13");
     private static final Set<String> DEBIT_REASON_CODES = Set.of("01", "02", "03", "11", "12");
-    private static final Set<String> ROOT_FIELDS = Set.of("docType", "series", "number", "issueDate", "dueDate",
+    private static final Set<String> ROOT_FIELDS = Set.of("operationType", "docType", "series", "number", "issueDate", "dueDate",
         "currency", "sendMode", "issuer", "receiver", "lines", "reference", "callbackUrl",
         "externalId", "sourceDocId");
     private static final Set<String> RECEIVER_FIELDS = Set.of("docType", "doc", "name", "address", "email");
     private static final Set<String> LINE_FIELDS = Set.of("productCode", "productName", "unitCode",
-        "quantity", "unitPrice", "discount", "affectationCode", "originalAmounts");
+        "quantity", "unitPrice", "referenceUnitPrice", "discount", "affectationCode", "originalAmounts");
     private static final Set<String> REFERENCE_FIELDS = Set.of("docType", "series", "number", "reasonCode", "reason");
 
     public ValidationReport validate(JsonNode payload, String idempotencyKey, LocalDate fiscalToday) {
@@ -36,15 +36,17 @@ public class IntegrationPayloadValidator {
         }
 
         flagUnknown(payload, ROOT_FIELDS, "$", issues);
+        if (payload.has("operationType") && !("0101".equals(text(payload, "operationType"))
+            || ("0104".equals(text(payload, "operationType")) && "01".equals(text(payload, "docType"))))) {
+            error(issues, "$.operationType", "UNSUPPORTED_OPERATION", "Operación no admitida",
+                "0101 o factura 0104 BETA", value(payload.get("operationType")), "Revisa el perfil fiscal.");
+        }
         String docType = requiredText(payload, "docType", "$.docType", issues, "01, 03, 07 u 08");
         if (docType != null && !DOCUMENT_TYPES.contains(docType)) {
             error(issues, "$.docType", "UNSUPPORTED_DOCUMENT_TYPE", "Tipo de documento no soportado",
                 "01, 03, 07 u 08", docType, "Usa el código SUNAT del comprobante.");
         }
 
-        if (payload.has("number") && (!payload.get("number").isIntegralNumber() || !payload.get("number").canConvertToInt() || payload.get("number").asInt()<1 || payload.get("number").asInt()>99999999)) {
-            error(issues,"$.number","INVALID_ORIGINAL_NUMBER","El correlativo original debe ser entero positivo","1 a 99999999",value(payload.get("number")),"Conserva el correlativo asignado por el emisor original.");
-        }
         String series = text(payload, "series");
         if (series == null) {
             warning(issues, "$.series", "DEFAULTED_SERIES", "La serie no fue enviada",
@@ -60,6 +62,8 @@ public class IntegrationPayloadValidator {
             error(issues, "$.series", "RECEIPT_SERIES", "Una boleta requiere serie B", "B001", series,
                 "Cambia la serie para que inicie con B.");
         }
+
+        validateFiscalNumber(payload.get("number"), "$.number", issues);
 
         validateDate(payload, "issueDate", "$.issueDate", fiscalToday, issues);
         validateDate(payload, "dueDate", "$.dueDate", null, issues);
@@ -143,10 +147,19 @@ public class IntegrationPayloadValidator {
         if (unit == null) warning(issues, base + ".unitCode", "DEFAULTED_UNIT", "La unidad no fue enviada", "NIU", null,
             "Carabo usará NIU; envíala para hacer explícita la unidad SUNAT.");
         String affectation = text(line, "affectationCode");
+        if ("35".equals(affectation)) {
+            positiveNumber(line, "referenceUnitPrice", base + ".referenceUnitPrice", true, issues);
+            if (line.path("unitPrice").decimalValue().signum() != 0 || line.path("discount").decimalValue().signum() != 0)
+                error(issues, base, "INVALID_FREE_LINE", "La transferencia 35 exige importe cero", "0", null,
+                    "Usa referenceUnitPrice para el valor referencial.");
+        } else if (line.hasNonNull("referenceUnitPrice")) {
+            error(issues, base, "UNEXPECTED_REFERENCE_PRICE", "Valor referencial fuera del perfil 35", null, null,
+                "Quita referenceUnitPrice del concepto oneroso.");
+        }
         if (affectation == null) warning(issues, base + ".affectationCode", "DEFAULTED_AFFECTATION",
             "La afectación IGV no fue enviada", "10", null, "Carabo usará gravado 10; confirma el tratamiento tributario.");
         else if (!AFFECTATION_CODES.contains(affectation)) error(issues, base + ".affectationCode", "UNSUPPORTED_AFFECTATION",
-            "Código de afectación IGV no soportado", "10, 20, 30 o 40", affectation,
+            "Código de afectación IGV no soportado", "10, 20, 30, 35 BETA o 40", affectation,
             "Selecciona el código SUNAT que corresponda al concepto.");
     }
 
@@ -194,7 +207,7 @@ public class IntegrationPayloadValidator {
                 String.valueOf(referenceSeries.charAt(0)) + "001", noteSeries,
                 "Usa serie F para una factura referenciada y B para una boleta referenciada.");
         }
-        positiveNumber(reference, "number", "$.reference.number", true, issues);
+        validateFiscalNumber(reference.get("number"), "$.reference.number", issues);
         String reasonCode = requiredText(reference, "reasonCode", "$.reference.reasonCode", issues,
             "catálogo SUNAT " + ("07".equals(docType) ? "09" : "10"));
         Set<String> acceptedReasons = "07".equals(docType) ? CREDIT_REASON_CODES : DEBIT_REASON_CODES;
@@ -202,6 +215,14 @@ public class IntegrationPayloadValidator {
             "INVALID_REASON_CODE", "Código de motivo no admitido para este tipo de nota", String.join(", ", acceptedReasons),
             reasonCode, "Selecciona el código del catálogo SUNAT correspondiente.");
         requiredText(reference, "reason", "$.reference.reason", issues, "motivo legible");
+    }
+
+    private void validateFiscalNumber(JsonNode number, String path, List<ValidationIssue> issues) {
+        if (number == null || !number.isIntegralNumber() || !number.canConvertToInt()
+            || number.intValue() < 1 || number.intValue() > 99_999_999) {
+            error(issues, path, "INVALID_FISCAL_NUMBER", "El correlativo fiscal debe ser un entero entre 1 y 99999999",
+                "1 a 99999999", value(number), "Envía el correlativo asignado por la autoridad de numeración.");
+        }
     }
 
     private void validateIdempotency(JsonNode payload, String header, List<ValidationIssue> issues) {

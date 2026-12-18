@@ -15,7 +15,9 @@ import javax.xml.transform.dom.DOMSource;
 import javax.xml.transform.stream.StreamResult;
 import java.io.*;
 import java.security.*;
-import java.security.cert.X509Certificate;
+import java.security.cert.*;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -44,6 +46,10 @@ public class XmlSigner {
     }
 
     public XmlSigner(InputStream pfxStream, String password, String requestedAlias) {
+        this(pfxStream, password, requestedAlias, null);
+    }
+
+    public XmlSigner(InputStream pfxStream, String password, String requestedAlias, Path roots) {
         try {
             KeyStore ks = KeyStore.getInstance("PKCS12");
             ks.load(pfxStream, password.toCharArray());
@@ -52,6 +58,7 @@ public class XmlSigner {
             this.certificate = (X509Certificate) ks.getCertificate(alias);
             this.certificateAlias = alias;
             validateSigningMaterial(privateKey, certificate);
+            if (roots != null) validateChain(ks, alias, roots);
         } catch (Exception e) {
             throw new SignerException("Failed to load certificate", e);
         }
@@ -197,12 +204,47 @@ public class XmlSigner {
         return candidates.get(0);
     }
 
+    /** The operator supplies the trusted CAs independently of the tenant's PKCS#12. */
+    public static void validateChain(KeyStore store, String alias, Path roots) throws Exception {
+        var factory = CertificateFactory.getInstance("X.509");
+        var anchors = new java.util.HashSet<TrustAnchor>();
+        try (var input = Files.newInputStream(roots)) {
+            for (var entry : factory.generateCertificates(input)) {
+                var ca = (X509Certificate) entry;
+                ca.checkValidity();
+                var usage = ca.getKeyUsage();
+                if (ca.getBasicConstraints() < 0 || (usage != null && !usage[5])) {
+                    throw new CertificateException("El ancla de confianza debe ser una CA");
+                }
+                anchors.add(new TrustAnchor(ca, null));
+            }
+        }
+        var chain = new ArrayList<>(java.util.Arrays.asList(store.getCertificateChain(alias)));
+        var leaf = (X509Certificate) chain.getFirst();
+        var usage = leaf.getKeyUsage();
+        if (leaf.getBasicConstraints() >= 0 || (usage != null && !usage[0] && !usage[1])) {
+            throw new CertificateException("El certificado no permite firma de documentos");
+        }
+        if (anchors.stream().anyMatch(a -> a.getTrustedCert().equals(chain.getLast()))) {
+            chain.removeLast();
+        }
+        var params = new PKIXParameters(anchors);
+        // Offline path validation only. Do not contact URLs chosen by uploaded certificates.
+        params.setRevocationEnabled(false);
+        CertPathValidator.getInstance("PKIX").validate(factory.generateCertPath(chain), params);
+    }
+
     private static void validateSigningMaterial(PrivateKey key, X509Certificate cert) {
         if (key == null || cert == null) {
             throw new SignerException("Clave privada o certificado ausente");
         }
         if (!"RSA".equalsIgnoreCase(key.getAlgorithm()) || !"RSA".equalsIgnoreCase(cert.getPublicKey().getAlgorithm())) {
             throw new SignerException("XMLDSig de Carabo requiere una clave y certificado RSA");
+        }
+        if (!(key instanceof java.security.interfaces.RSAKey privateRsa)
+            || !(cert.getPublicKey() instanceof java.security.interfaces.RSAKey publicRsa)
+            || !privateRsa.getModulus().equals(publicRsa.getModulus())) {
+            throw new SignerException("La clave privada no corresponde al certificado");
         }
         try {
             cert.checkValidity(Date.from(Instant.now()));

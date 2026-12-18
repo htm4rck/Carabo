@@ -30,6 +30,9 @@ public class CertificateService {
     @ConfigProperty(name = "carabo.certs.base-path", defaultValue = "/app/certs")
     String certsBasePath;
 
+    @ConfigProperty(name = "carabo.certs.trust-anchors")
+    java.util.Optional<String> trustAnchors = java.util.Optional.empty();
+
     public CertificateMetadata validateAndStore(UUID tenantId, String originalFileName, Path upload,
                                                 long size, String passwordReference) {
         validateRequest(originalFileName,upload,size,passwordReference);
@@ -116,7 +119,14 @@ public class CertificateService {
             if (candidates.size() > 1) {
                 throw new IllegalArgumentException("El PKCS#12 contiene múltiples claves privadas; carga un archivo con una sola identidad de firma");
             }
-            return candidates.get(0);
+            if (trustAnchors.isPresent()) {
+                try {
+                    io.carabo.signer.XmlSigner.validateChain(keyStore, candidates.getFirst().alias(), Path.of(trustAnchors.get()));
+                } catch (Exception invalid) {
+                    throw new IllegalArgumentException("Cadena de firma no confiable", invalid);
+                }
+            }
+            return candidates.getFirst();
         } catch (IllegalArgumentException e) {
             throw e;
         } catch (Exception e) {

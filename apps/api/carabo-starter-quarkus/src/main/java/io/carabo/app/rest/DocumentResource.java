@@ -5,6 +5,7 @@ import io.carabo.app.service.BatchService;
 import io.carabo.app.service.DocumentQueryService;
 import io.carabo.app.service.DocumentService;
 import io.carabo.app.service.FiscalClock;
+import io.carabo.app.service.IntegrationBatchPreview;
 import io.carabo.app.service.IntegrationPayloadValidator;
 import io.carabo.app.service.CustomerMailOutbox;
 import io.carabo.app.security.TenantContext;
@@ -66,6 +67,9 @@ public class DocumentResource {
     IntegrationPayloadValidator integrationPayloadValidator;
 
     @Inject
+    IntegrationBatchPreview batchPreview;
+
+    @Inject
     CustomerDocumentPdf documentPdf;
 
     @Inject
@@ -82,6 +86,14 @@ public class DocumentResource {
     @APIResponse(responseCode = "200", description = "Reporte estructurado por ruta JSON")
     public Response validatePayload(JsonNode payload, @HeaderParam("Idempotency-Key") String idempotencyKey) {
         return Response.ok(integrationPayloadValidator.validate(payload, idempotencyKey, fiscalClock.today())).build();
+    }
+
+    @POST
+    @Path("/validate-batch")
+    @Operation(summary = "Prevalidar un archivo de solicitudes fiscales y obtener resultados por fila")
+    public Response validateBatch(byte[] file, @HeaderParam("X-File-SHA256") String sha256) {
+        return Response.ok(batchPreview.preview(file, sha256, tenantContext.businessCode(),
+            tenantContext.tenant().getEnvironment(), fiscalClock.today())).header("Cache-Control", "no-store").build();
     }
 
     @POST
@@ -106,7 +118,8 @@ public class DocumentResource {
         }
         request.setBusinessCode(tenantContext.businessCode());
         applyProducerIdentity(request);
-        EmitDocumentResponse response = documentService.emit(request);
+        EmitDocumentResponse response = tenantContext.userCode() == null
+            ? documentService.emit(request) : documentService.emitManual(request);
         if ("VALIDATION_ERROR".equals(response.getStatus())) {
             return Response.status(422).entity(response).build();
         }
@@ -118,6 +131,7 @@ public class DocumentResource {
     @Operation(summary = "Encolar emisión asíncrona", description = "Punto de entrada recomendado para aplicaciones externas y alto volumen")
     @APIResponse(responseCode = "202", description = "Solicitud confirmada por RabbitMQ")
     public Response ingest(EmitDocumentRequest request, @HeaderParam("Idempotency-Key") String idempotencyKey) {
+        if (tenantContext.userCode() != null) throw new jakarta.ws.rs.ForbiddenException("La cola requiere un productor autorizado.");
         if (request == null) return Response.status(Response.Status.BAD_REQUEST)
             .entity(new IntegrationError("INVALID_REQUEST", "El cuerpo de la solicitud es obligatorio")).build();
         String key = normalizeIdempotencyKey(idempotencyKey);

@@ -31,7 +31,7 @@ class IntegrationPayloadValidatorTest {
     @Test
     void acceptsCompleteInvoiceWithoutWarnings() throws Exception {
         var payload = mapper.readTree("""
-            {"docType":"01","series":"F001","issueDate":"2026-10-16","currency":"PEN",
+            {"docType":"01","series":"F001","number":18452,"issueDate":"2026-10-16","currency":"PEN",
              "externalId":"erp-18452","receiver":{"docType":"6","doc":"20131312955","name":"Cliente SAC"},
              "lines":[{"productCode":"SERV-001","productName":"Servicio mensual","unitCode":"NIU",
                        "quantity":1,"unitPrice":100.00,"affectationCode":"10"}]}
@@ -41,6 +41,22 @@ class IntegrationPayloadValidatorTest {
 
         assertTrue(report.valid());
         assertTrue(report.issues().isEmpty());
+    }
+
+    @Test
+    void rejectsMissingFractionalStringAndExhaustedFiscalNumbers() throws Exception {
+        var payload = mapper.createObjectNode();
+        for (String number : new String[]{"null", "0", "12.5", "\"12\"", "100000000", "2147483648"}) {
+            payload.set("number", mapper.readTree(number));
+            assertTrue(validator.validate(payload, "fixture", today).issues().stream()
+                .anyMatch(issue -> issue.path().equals("$.number") && issue.code().equals("INVALID_FISCAL_NUMBER")), number);
+        }
+        payload.remove("number");
+        assertTrue(validator.validate(payload, "fixture", today).issues().stream()
+            .anyMatch(issue -> issue.path().equals("$.number") && issue.code().equals("INVALID_FISCAL_NUMBER")));
+        payload.put("number", 99_999_999);
+        assertFalse(validator.validate(payload, "fixture", today).issues().stream()
+            .anyMatch(issue -> issue.path().equals("$.number")));
     }
 
     @Test
@@ -74,6 +90,20 @@ class IntegrationPayloadValidatorTest {
 
         assertFalse(report.valid());
         assertTrue(report.issues().stream().anyMatch(i -> i.path().equals("$.reference")));
+    }
+
+    @Test
+    void refusesToTruncateAFractionalFiscalReference() throws Exception {
+        var payload = mapper.readTree("""
+            {"docType":"07","series":"FC01","number":9,"externalId":"note-9",
+             "receiver":{"docType":"6","doc":"20131312955","name":"Cliente SAC"},
+             "lines":[{"productName":"Servicio","quantity":1,"unitPrice":10}],
+             "reference":{"docType":"01","series":"F001","number":42.5,"reasonCode":"01","reason":"Anulación"}}
+            """);
+        var report = validator.validate(payload, "note-9", today);
+        assertFalse(report.valid());
+        assertTrue(report.issues().stream().anyMatch(i -> i.path().equals("$.reference.number")
+            && i.code().equals("INVALID_FISCAL_NUMBER")));
     }
 
     @Test

@@ -3,9 +3,11 @@
     <h1>{{ greeting }}, revisa tu operación fiscal</h1>
     <p>Empresa {{ auth.session()?.tenantId }} · estado de la operación disponible</p>
   </div>
-  <a routerLink="/emit" class="next-action"
-    ><span>Emitir comprobante</span><i class="ri-arrow-right-line"></i
-  ></a>
+  @if (auth.canCaptureManually()) {
+    <a routerLink="/emit" class="next-action"
+      ><span>Emitir comprobante</span><i class="ri-arrow-right-line"></i
+    ></a>
+  }
 </div>
 
 @if (loading()) {
@@ -85,9 +87,11 @@
       </div>
       @if (recentDocs.length === 0) {
         <div class="empty-state">
-          <i class="ri-file-list-3-line"></i><b>Aún no hay documentos</b
-          ><span>La siguiente acción es emitir el primer comprobante.</span
-          ><a routerLink="/emit">Comenzar emisión</a>
+          <i class="ri-file-list-3-line"></i><b>Aún no hay documentos</b>
+          @if (auth.canCaptureManually()) {
+            <span>La siguiente acción es emitir el primer comprobante.</span>
+            <a routerLink="/emit">Comenzar emisión</a>
+          }
         </div>
       } @else {
         <div class="document-table">
@@ -122,13 +126,16 @@
         >
         <p>Revisa primero documentos rechazados o con error antes de continuar emitiendo.</p>
         <a routerLink="/documents">Revisar incidencias <i class="ri-arrow-right-line"></i></a>
-      } @else {
+      } @else if (auth.canCaptureManually()) {
         <b>Operación lista para emitir</b>
         <p>
           No hay incidencias visibles en la muestra reciente. Puedes continuar con un nuevo
           comprobante.
         </p>
         <a routerLink="/emit">Emitir comprobante <i class="ri-arrow-right-line"></i></a>
+      } @else {
+        <b>Consulta los comprobantes de tu sistema de origen</b>
+        <a routerLink="/documents">Consultar documentos</a>
       }
       <div class="role-note">
         <i class="ri-shield-user-line"></i

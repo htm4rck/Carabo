@@ -27,6 +27,9 @@ public class FiscalReadinessService {
     @ConfigProperty(name = "carabo.certs.base-path", defaultValue = "/app/certs")
     String certsBasePath;
 
+    @ConfigProperty(name = "carabo.certs.trust-anchors")
+    java.util.Optional<String> trustAnchors = java.util.Optional.empty();
+
     public FiscalReadiness assess(Tenant tenant) {
         List<ReadinessCheck> checks = new ArrayList<>();
         checks.add(check("tenant-active", "Empresa activa", tenant.isActive(), true,
@@ -53,6 +56,17 @@ public class FiscalReadinessService {
                 "Guarda el token OSE en el secret store y configura su referencia secret://."));
         }
 
+        if (trustAnchors.isPresent() || !"BETA".equals(tenant.getEnvironment())) {
+            boolean valid;
+            try {
+                FiscalSigning.load(tenant, certsBasePath, trustAnchors, secretResolver);
+                valid = true;
+            } catch (Exception invalidChain) {
+                valid = false;
+            }
+            checks.add(check("certificate-chain", "Cadena PKIX del firmante", valid, true,
+                "Revisa las CA de confianza del operador y la cadena del PKCS#12."));
+        }
         boolean certificateMetadata = present(tenant.getCertificateFile())
             && present(tenant.getCertificateAlias())
             && tenant.getCertificateValidTo() != null;

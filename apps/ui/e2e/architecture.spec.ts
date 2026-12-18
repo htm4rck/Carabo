@@ -38,7 +38,7 @@ const profile = () => ({
 });
 
 const prefix = '/carabo/ui/';
-async function carabo(page: Page) {
+async function carabo(page: Page, manualCapture = true) {
   await isolate(page);
   const seen: { path: string; business: string | undefined }[] = [];
   let unauthorized = false;
@@ -53,6 +53,7 @@ async function carabo(page: Page) {
           {
             businessCode: 'B11111111111',
             businessName: 'First company',
+            manualCapture,
             defaultRoleCode: 'ADMIN_Carabo',
             isActive: true,
             roles: ['ADMIN_Carabo'],
@@ -60,6 +61,7 @@ async function carabo(page: Page) {
           {
             businessCode: 'B22222222222',
             businessName: 'Second company',
+            manualCapture,
             defaultRoleCode: 'ADMIN_Carabo',
             isActive: true,
             roles: ['ADMIN_Carabo'],
@@ -343,3 +345,79 @@ for (const width of [1440, 390]) {
     expect(emissions).toBe(0);
   });
 }
+
+test('recovers a manual fiscal intent after losing the response and reloading', async ({
+  page,
+}) => {
+  await carabo(page);
+  const submissions: { key: string; body: Record<string, unknown> }[] = [];
+  await page.route('**/carabo/api/documents/emit', (route) => {
+    const request = route.request();
+    const key = request.headers()['idempotency-key'];
+    const body = request.postDataJSON() as Record<string, unknown>;
+    submissions.push({ key, body });
+    if (submissions.length === 1) return route.abort('connectionreset');
+    return route.fulfill({
+      json: {
+        id: 'fixture-document',
+        fullNumber: 'F001-00000012',
+        status: 'ACCEPTED',
+        externalId: key,
+      },
+    });
+  });
+  const consultations: string[] = [];
+  await page.route('**/carabo/api/documents/external/*', (route) => {
+    consultations.push(new URL(route.request().url()).pathname);
+    return route.fulfill({ status: 404, json: { code: 'NOT_FOUND' } });
+  });
+
+  await signIn(page);
+  await page.goto(prefix + 'emit');
+  await page.getByRole('heading', { name: 'Emisión Manual' }).waitFor();
+  const emit = page.getByRole('button', { name: 'Emitir documento' });
+  await expect(emit).toBeDisabled();
+  await page.locator('input[name=series]').fill('F001');
+  await page.locator('input[name=receiverDoc]').fill('22222222222');
+  await page.locator('input[name=receiverName]').fill('Cliente ficticio');
+  await page.locator('input[name=productName-0]').fill('Artículo ficticio');
+  await page.locator('input[name=unitPrice-0]').fill('35');
+  await expect(emit).toBeDisabled();
+  await page.getByRole('spinbutton', { name: 'Correlativo asignado' }).fill('12');
+  await emit.click();
+  await expect(page.getByText(/No se confirmó el resultado/)).toBeVisible();
+  expect(submissions).toHaveLength(1);
+  expect(submissions[0].body).toMatchObject({
+    series: 'F001',
+    number: 12,
+    externalId: submissions[0].key,
+  });
+
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Solicitud guardada' })).toBeVisible();
+  await page.getByRole('combobox', { name: 'Empresa activa' }).selectOption('B22222222222');
+  await expect(page.getByRole('heading', { name: 'Solicitud guardada' })).toHaveCount(0);
+  await page.getByRole('combobox', { name: 'Empresa activa' }).selectOption('B11111111111');
+  await expect(page.getByRole('heading', { name: 'Solicitud guardada' })).toBeVisible();
+  await page.getByRole('button', { name: 'Consultar estado' }).click();
+  await expect(page.getByText(/La intención aún no aparece/)).toBeVisible();
+  expect(consultations).toEqual(['/carabo/api/documents/external/' + submissions[0].key]);
+  await page.getByRole('button', { name: 'Reenviar solicitud' }).click();
+  await expect(page.getByText('Comprobante F001-00000012')).toBeVisible();
+  expect(submissions[1]).toEqual(submissions[0]);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Solicitud guardada' })).toHaveCount(0);
+  expect(submissions).toHaveLength(2);
+});
+
+test('integrated company keeps documents but denies manual capture on a direct URL', async ({
+  page,
+}) => {
+  const { seen } = await carabo(page, false);
+  await signIn(page);
+  await expect(page.locator('a[href$="/emit"]')).toHaveCount(0);
+  await page.goto(prefix + 'emit');
+  await expect(page).toHaveURL(/\/documents$/);
+  await expect(page.locator('a[href$="/emit"]')).toHaveCount(0);
+  expect(seen.some(({ path }) => path.endsWith('/documents/emit'))).toBe(false);
+});

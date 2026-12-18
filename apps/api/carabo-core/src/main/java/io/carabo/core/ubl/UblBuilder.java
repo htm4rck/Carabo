@@ -57,6 +57,9 @@ public class UblBuilder {
         appendIssueTime(xml, doc);
         appendDueDate(xml, doc);
         appendInvoiceTypeCode(xml, doc);
+        if (doc.containsFreeTransfer()) {
+            xml.append("  <cbc:Note languageLocaleID=\"1002\">TRANSFERENCIA GRATUITA</cbc:Note>\n");
+        }
         appendCurrency(xml, doc);
         appendSignature(xml, doc);
         appendSupplier(xml, doc);
@@ -221,7 +224,7 @@ public class UblBuilder {
     }
 
     private void appendInvoiceTypeCode(StringBuilder xml, Document doc) {
-        xml.append("  <cbc:InvoiceTypeCode listID=\"0101\">")
+        xml.append("  <cbc:InvoiceTypeCode listID=\"").append(doc.getOperationType()).append("\">")
             .append(doc.getDocType().sunatCode()).append("</cbc:InvoiceTypeCode>\n");
     }
 
@@ -314,9 +317,10 @@ public class UblBuilder {
     }
 
     private void appendMonetaryTotal(StringBuilder xml, Document doc, String element) {
+        BigDecimal discount = doc.getDiscountTotal() != null ? doc.getDiscountTotal() : BigDecimal.ZERO;
         xml.append("  <cac:").append(element).append(">\n");
         xml.append("    <cbc:LineExtensionAmount currencyID=\"").append(doc.getCurrency()).append("\">")
-            .append(doc.getTaxBase()).append("</cbc:LineExtensionAmount>\n");
+            .append(doc.getTaxBase().add(discount)).append("</cbc:LineExtensionAmount>\n");
         xml.append("    <cbc:TaxInclusiveAmount currencyID=\"").append(doc.getCurrency()).append("\">")
             .append(doc.getTotal()).append("</cbc:TaxInclusiveAmount>\n");
         if (doc.getDiscountTotal() != null && doc.getDiscountTotal().compareTo(BigDecimal.ZERO) > 0) {
@@ -349,9 +353,22 @@ public class UblBuilder {
             xml.append("      <cac:AlternativeConditionPrice>\n");
             xml.append("        <cbc:PriceAmount currencyID=\"").append(doc.getCurrency()).append("\">")
                 .append(fiscalPrice(line.getGrossPrice())).append("</cbc:PriceAmount>\n");
-            xml.append("        <cbc:PriceTypeCode>01</cbc:PriceTypeCode>\n");
+            boolean free = "35".equals(line.getAffectationCode());
+            xml.append("        <cbc:PriceTypeCode>").append(free ? "02" : "01").append("</cbc:PriceTypeCode>\n");
             xml.append("      </cac:AlternativeConditionPrice>\n");
             xml.append("    </cac:PricingReference>\n");
+
+            if (lineTag.equals("InvoiceLine") && line.getDiscount() != null && line.getDiscount().signum() > 0) {
+                BigDecimal discountBase = line.getUnitPrice().multiply(line.getQuantity()).setScale(2, RoundingMode.HALF_UP);
+                xml.append("    <cac:AllowanceCharge>\n")
+                    .append("      <cbc:ChargeIndicator>false</cbc:ChargeIndicator>\n")
+                    .append("      <cbc:AllowanceChargeReasonCode>00</cbc:AllowanceChargeReasonCode>\n")
+                    .append("      <cbc:Amount currencyID=\"").append(doc.getCurrency()).append("\">")
+                    .append(line.getDiscount().setScale(2, RoundingMode.HALF_UP)).append("</cbc:Amount>\n")
+                    .append("      <cbc:BaseAmount currencyID=\"").append(doc.getCurrency()).append("\">")
+                    .append(discountBase).append("</cbc:BaseAmount>\n")
+                    .append("    </cac:AllowanceCharge>\n");
+            }
 
             // Tax
             xml.append("    <cac:TaxTotal>\n");
@@ -359,7 +376,8 @@ public class UblBuilder {
                 .append(line.getIgvAmount()).append("</cbc:TaxAmount>\n");
             xml.append("      <cac:TaxSubtotal>\n");
             xml.append("        <cbc:TaxableAmount currencyID=\"").append(doc.getCurrency()).append("\">")
-                .append(line.getTaxBase()).append("</cbc:TaxableAmount>\n");
+                .append(free ? line.getGrossPrice().multiply(line.getQuantity()).setScale(2, RoundingMode.HALF_UP)
+                    : line.getTaxBase()).append("</cbc:TaxableAmount>\n");
             xml.append("        <cbc:TaxAmount currencyID=\"").append(doc.getCurrency()).append("\">")
                 .append(line.getIgvAmount()).append("</cbc:TaxAmount>\n");
             xml.append("        <cac:TaxCategory>\n");

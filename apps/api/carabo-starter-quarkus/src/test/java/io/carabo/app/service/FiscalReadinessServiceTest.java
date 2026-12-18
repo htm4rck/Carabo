@@ -51,6 +51,16 @@ class FiscalReadinessServiceTest {
         assertTrue(result.checks().stream().anyMatch(item -> item.code().equals("webhook") && !item.required()));
     }
 
+    @Test
+    void productionRequiresIndependentTrustAnchors() {
+        Tenant tenant = baseTenant();
+        tenant.setEnvironment("PRODUCTION");
+        var result = service().assess(tenant);
+        assertTrue(result.checks().stream().anyMatch(item ->
+            item.code().equals("certificate-chain") && item.required() && !item.ready()));
+        assertFalse(result.ready());
+    }
+
     private FiscalReadinessService service() {
         FiscalReadinessService service = new FiscalReadinessService();
         service.certsBasePath = certificates.toString();

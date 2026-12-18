@@ -55,6 +55,7 @@ export class IntegrationsComponent implements OnInit {
     DOCUMENT_INGEST: true,
     DOCUMENT_READ: true,
     DOCUMENT_EMIT: false,
+    DOCUMENT_IMPORT: false,
   };
   constructor(
     private api: CaraboApiService,
@@ -224,7 +225,12 @@ export class IntegrationsComponent implements OnInit {
     this.credentialStored = false;
   }
   resetScopes(): void {
-    this.scopeSelection = { DOCUMENT_INGEST: true, DOCUMENT_READ: true, DOCUMENT_EMIT: false };
+    this.scopeSelection = {
+      DOCUMENT_INGEST: true,
+      DOCUMENT_READ: true,
+      DOCUMENT_EMIT: false,
+      DOCUMENT_IMPORT: false,
+    };
   }
   openGuide(producer: ProducerIntegration | null): void {
     const apiBaseUrl = new URL(environment.apiUrl, window.location.origin)
@@ -258,6 +264,7 @@ export class IntegrationsComponent implements OnInit {
         DOCUMENT_INGEST: 'Enviar',
         DOCUMENT_READ: 'Consultar',
         DOCUMENT_EMIT: 'Síncrona/GRE',
+        DOCUMENT_IMPORT: 'Custodia externa',
       } as Record<ProducerScope, string>
     )[value];
   }

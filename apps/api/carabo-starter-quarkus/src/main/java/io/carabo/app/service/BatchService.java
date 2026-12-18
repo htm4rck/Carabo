@@ -22,7 +22,6 @@ import jakarta.transaction.Transactional;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.jboss.logging.Logger;
 
-import java.io.FileInputStream;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.Instant;
@@ -51,6 +50,9 @@ public class BatchService {
 
     @ConfigProperty(name = "carabo.certs.base-path", defaultValue = "/app/certs")
     String certsBasePath;
+
+    @ConfigProperty(name = "carabo.certs.trust-anchors")
+    java.util.Optional<String> trustAnchors = java.util.Optional.empty();
 
     /**
      * Generates and sends a daily summary (RC) for all receipts (boletas)
@@ -287,9 +289,7 @@ public class BatchService {
 
     private XmlSigner createSigner(Tenant tenant) {
         try {
-            String certPath = Path.of(certsBasePath, tenant.getCertificateFile()).toString();
-            return new XmlSigner(new FileInputStream(certPath), secretResolver.resolve(tenant.getCertificatePassword()),
-                tenant.getCertificateAlias());
+            return FiscalSigning.load(tenant, certsBasePath, trustAnchors, secretResolver);
         } catch (Exception e) {
             throw new RuntimeException("Cannot load certificate for " + tenant.getBusinessCode(), e);
         }

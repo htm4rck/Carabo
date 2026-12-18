@@ -66,9 +66,12 @@ public class FiscalRoutingService {
         return routes.stream().filter(r->r.flow().equals(flow) && !at.isBefore(r.validFrom()) && (r.validTo()==null || at.isBefore(r.validTo()))).findFirst();
     }
     public void capture(Document doc,Tenant tenant,String defaultEndpoint) {
+        capture(doc, tenant, defaultEndpoint, Instant.now());
+    }
+    void capture(Document doc,Tenant tenant,String defaultEndpoint,Instant capturedAt) {
         if(doc.getFiscalRouteSnapshot()!=null) return;
         var schedule=get(tenant.getBusinessCode());
-        var route=resolve(schedule.routes(),doc.getDocType().sunatCode(),Instant.now());
+        var route=resolve(schedule.routes(),doc.getDocType().sunatCode(),capturedAt);
         var mode=route.map(r->SendMode.valueOf(r.provider())).orElse(tenant.getSendMode());
         String credential=mode==SendMode.OSE?tenant.getOseApiToken():tenant.getSolPassword();
         // Legacy plaintext is never duplicated into a document. Managed references are immutable.

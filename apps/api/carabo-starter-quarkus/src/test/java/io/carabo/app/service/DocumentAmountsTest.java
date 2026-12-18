@@ -39,13 +39,49 @@ class DocumentAmountsTest {
     }
 
     @Test
-    void retainsTaxExclusivePricesAndDiscounts() {
+    void retainsTaxExclusivePricesAndDiscounts() throws Exception {
         var line = line(new BigDecimal("2"), new BigDecimal("100"));
         line.setDiscount(new BigDecimal("10"));
         Document document = build(List.of(line));
         assertEquals(new BigDecimal("190.00"), document.getTaxBase());
         assertEquals(new BigDecimal("34.20"), document.getIgvAmount());
         assertEquals(new BigDecimal("224.20"), document.getTotal());
+        document.setIssueDate(LocalDate.now(java.time.ZoneId.of("America/Lima")));
+        assertEquals(List.of(), new io.carabo.core.validation.DocumentValidator().validateStructure(document));
+        var xml = new UblBuilder().build(document);
+        var parsed = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+            .parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+        var xpath = XPathFactory.newInstance().newXPath();
+        assertEquals("200.00", xpath.evaluate("//*[local-name()='LegalMonetaryTotal']/*[local-name()='LineExtensionAmount']", parsed));
+        assertEquals("10.00", xpath.evaluate("//*[local-name()='InvoiceLine']/*[local-name()='AllowanceCharge']/*[local-name()='Amount']", parsed));
+        assertEquals("224.20", xpath.evaluate("//*[local-name()='PayableAmount']", parsed));
+    }
+
+    @Test
+    void reconcilesDiscountsByAffectationAndRejectsUnsupportedNotes() {
+        for (String code : List.of("10", "20", "30", "40")) {
+            var item = line(new BigDecimal("2"), BigDecimal.TEN);
+            item.setAffectationCode(code);
+            item.setDiscount(new BigDecimal("2.50"));
+            Document document = build(List.of(item));
+            document.setIssueDate(LocalDate.now(java.time.ZoneId.of("America/Lima")));
+            var validator = new io.carabo.core.validation.DocumentValidator();
+            for (var kind : List.of(io.carabo.core.enums.DocumentType.INVOICE, io.carabo.core.enums.DocumentType.RECEIPT)) {
+                document.setDocType(kind);
+                boolean invoice = kind == io.carabo.core.enums.DocumentType.INVOICE;
+                document.setSeries(invoice ? "F001" : "B001");
+                document.setReceiverDocType(invoice ? "6" : "1");
+                document.setReceiverDoc(invoice ? "20131312955" : "87654321");
+                assertTrue(validator.validateStructure(document).isEmpty());
+                var xml = new UblBuilder().build(document);
+                assertTrue(xml.contains(">2.50</cbc:Amount>"));
+                assertTrue(xml.contains(("10".equals(code) ? ">20.65" : ">17.50") + "</cbc:PayableAmount>"));
+            }
+            for (var kind : List.of(io.carabo.core.enums.DocumentType.CREDIT_NOTE, io.carabo.core.enums.DocumentType.DEBIT_NOTE)) {
+                document.setDocType(kind);
+                assertTrue(validator.validateStructure(document).stream().anyMatch(msg -> msg.contains("descuento")));
+            }
+        }
     }
 
     @Test

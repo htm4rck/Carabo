@@ -115,6 +115,12 @@
             ><small>POST /documents/emit y /dispatch-guides/emit</small></span
           ></label
         >
+        <label class="scope"
+          ><input type="checkbox" name="archive" [(ngModel)]="scopeSelection.DOCUMENT_IMPORT" /><span
+            ><strong>Custodiar comprobantes ya emitidos</strong
+            ><small>POST /external-documents</small></span
+          ></label
+        >
       </fieldset>
       @if (credential) {
         <p class="credential-block wide" role="status">

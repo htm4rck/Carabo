@@ -27,6 +27,15 @@ public class Document {
     @Column(name = "doc_type", nullable = false, length = 5)
     private DocumentType docType;
 
+    @Column(name = "operation_type", nullable = false, length = 4)
+    private String operationType = "0101";
+
+    public String getOperationType() { return operationType; }
+    public void setOperationType(String value) { operationType = value; }
+    public boolean containsFreeTransfer() {
+        return lines != null && lines.stream().anyMatch(line -> "35".equals(line.getAffectationCode()));
+    }
+
     @Column(nullable = false, length = 10)
     private String series;
 
@@ -159,6 +168,12 @@ public class Document {
     @Column(name = "producer_code", length = 50)
     private String producerCode;
 
+    @Column(name = "ingestion_batch_id")
+    private UUID ingestionBatchId;
+
+    @Column(name = "ingestion_row")
+    private Integer ingestionRow;
+
     // Audit
     @Column(name = "created_at")
     private Instant createdAt;
@@ -270,6 +285,12 @@ public class Document {
     public void setProducerId(UUID producerId) { this.producerId = producerId; }
     public String getProducerCode() { return producerCode; }
     public void setProducerCode(String producerCode) { this.producerCode = producerCode; }
+    public UUID getIngestionBatchId() { return ingestionBatchId; }
+    public Integer getIngestionRow() { return ingestionRow; }
+    public void setIngestionBatch(UUID batchId, int row) {
+        ingestionBatchId = batchId;
+        ingestionRow = row;
+    }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
     public List<DocumentLine> getLines() { return lines; }

@@ -6,6 +6,9 @@ import java.util.List;
 
 public class EmitDocumentRequest {
 
+    private String operationType = "0101";
+    public String getOperationType() { return operationType; }
+    public void setOperationType(String operationType) { this.operationType = operationType; }
     private String businessCode;
     private String docType;          // 01, 03, 07, 08
     private String series;
@@ -87,6 +90,9 @@ public class EmitDocumentRequest {
         private String unitCode;
         private BigDecimal quantity;
         private BigDecimal unitPrice;
+        private BigDecimal referenceUnitPrice;
+        public BigDecimal getReferenceUnitPrice() { return referenceUnitPrice; }
+        public void setReferenceUnitPrice(BigDecimal price) { this.referenceUnitPrice = price; }
         private BigDecimal discount;
         private String affectationCode;
 

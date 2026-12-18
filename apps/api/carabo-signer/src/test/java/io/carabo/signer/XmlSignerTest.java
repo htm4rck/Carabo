@@ -71,6 +71,43 @@ class XmlSignerTest {
         }
     }
 
+    @Test
+    void acceptsIssuedLeafOnlyUnderIndependentCa() throws Exception {
+        Path ca = tempDir.resolve("ca.p12");
+        Path roots = tempDir.resolve("ca.pem");
+        Path request = tempDir.resolve("request.csr");
+        Path reply = tempDir.resolve("reply.pem");
+        Path leaf = createStore("leaf.p12", "signing", null, 30);
+        keytool(ca, "-genkeypair", "-alias", "root", "-keyalg", "RSA", "-dname", "CN=Lab CA",
+            "-ext", "BC:critical=ca:true", "-ext", "KU:critical=keyCertSign", "-validity", "90");
+        keytool(ca, "-exportcert", "-alias", "root", "-rfc", "-file", roots.toString());
+        try (var input = Files.newInputStream(leaf)) {
+            assertThrows(XmlSigner.SignerException.class, () -> new XmlSigner(input, PASSWORD, null, roots));
+        }
+        keytool(leaf, "-certreq", "-alias", "signing", "-file", request.toString());
+        keytool(ca, "-gencert", "-alias", "root", "-infile", request.toString(), "-outfile", reply.toString(),
+            "-ext", "KU:critical=digitalSignature", "-validity", "30", "-rfc");
+        keytool(leaf, "-importcert", "-alias", "root", "-file", roots.toString());
+        keytool(leaf, "-importcert", "-alias", "signing", "-file", reply.toString());
+        try (var input = Files.newInputStream(leaf)) {
+            assertTrue(XmlSignatureVerifier.verify(new XmlSigner(input, PASSWORD, null, roots).sign(XML).signedXml()).valid());
+        }
+        try (var input = Files.newInputStream(leaf)) {
+            assertThrows(XmlSigner.SignerException.class, () -> new XmlSigner(input, PASSWORD, null, reply));
+        }
+    }
+
+    private void keytool(Path store, String... args) throws Exception {
+        var command = new java.util.ArrayList<String>();
+        command.add(Path.of(System.getProperty("java.home"), "bin", "keytool").toString());
+        command.addAll(java.util.List.of(args));
+        command.addAll(java.util.List.of("-storetype", "PKCS12", "-keystore", store.toString(),
+            "-storepass", PASSWORD, "-noprompt"));
+        Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
+        String output = new String(process.getInputStream().readAllBytes());
+        assertEquals(0, process.waitFor(), output);
+    }
+
     private Path createStore(String name, String alias, String startDate, int validity) throws Exception {
         Path store = tempDir.resolve(name);
         addKey(store, alias, startDate, validity);

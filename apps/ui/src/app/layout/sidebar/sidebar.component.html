@@ -37,10 +37,12 @@
             <i class="ri-file-list-3-line"></i>
             <span class="title">Documentos</span>
           </a>
-          <a routerLink="/emit" class="sidebar-menu-link" routerLinkActive="active">
-            <i class="ri-send-plane-line"></i>
-            <span class="title">Emisión Manual</span>
-          </a>
+          @if (auth.canCaptureManually()) {
+            <a routerLink="/emit" class="sidebar-menu-link" routerLinkActive="active">
+              <i class="ri-send-plane-line"></i>
+              <span class="title">Emisión Manual</span>
+            </a>
+          }
 
           @if (auth.canSupervise()) {
             <span class="sub-title">PROCESOS FISCALES</span>

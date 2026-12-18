@@ -21,6 +21,7 @@ export interface UserBusiness {
   businessName: string;
   defaultRoleCode: string;
   isActive: boolean;
+  manualCapture?: boolean;
 }
 interface AvailableBusiness extends UserBusiness {
   roles: string[];
@@ -153,6 +154,16 @@ export class AuthService {
       ? previousTenant!
       : businesses[0].businessCode;
     return { businesses, businessRoles, tenantId, roles: businessRoles[tenantId] };
+  }
+
+  canCaptureManually(): boolean {
+    const current = this.session();
+    return (
+      this.businessesLoaded() &&
+      current?.businesses.some(
+        (business) => business.businessCode === current.tenantId && business.manualCapture === true,
+      ) === true
+    );
   }
 
   selectBusiness(businessCode: string): boolean {

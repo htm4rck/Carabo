@@ -1,5 +1,10 @@
 import { Routes } from '@angular/router';
-import { adminGuard, authGuard, supervisorGuard } from './core/session/guards/auth.guard';
+import {
+  adminGuard,
+  authGuard,
+  manualCaptureGuard,
+  supervisorGuard,
+} from './core/session/guards/auth.guard';
 import { pendingCredentialGuard } from './core/session/guards/pending-credential.guard';
 
 export const routes: Routes = [
@@ -67,7 +72,7 @@ export const routes: Routes = [
       },
       {
         path: 'emit',
-        canActivate: [authGuard],
+        canActivate: [authGuard, manualCaptureGuard],
         loadComponent: () =>
           import('./features/emit/pages/emit.component').then((m) => m.EmitComponent),
       },

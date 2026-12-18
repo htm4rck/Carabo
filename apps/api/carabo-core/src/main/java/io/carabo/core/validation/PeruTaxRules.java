@@ -9,6 +9,7 @@ public final class PeruTaxRules {
         "10", new TaxProfile("10", new BigDecimal("18.00"), "1000", "IGV", "VAT", "S"),
         "20", new TaxProfile("20", BigDecimal.ZERO, "9997", "EXO", "VAT", "E"),
         "30", new TaxProfile("30", BigDecimal.ZERO, "9998", "INA", "FRE", "O"),
+        "35", new TaxProfile("35", BigDecimal.ZERO, "9998", "INA", "FRE", "O"),
         "40", new TaxProfile("40", BigDecimal.ZERO, "9995", "EXP", "FRE", "G")
     );
 

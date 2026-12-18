@@ -8,6 +8,18 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class RolePolicyTest {
     @Test
+    void fiscalArchiveRequiresAdminToWriteAndSupervisorToRead() {
+        var operator = new HumanAccessService.Access(true, false, Set.of("OPERATOR_Carabo"));
+        var supervisor = new HumanAccessService.Access(true, false, Set.of("SUPERVISOR_Carabo"));
+        var admin = new HumanAccessService.Access(true, false, Set.of("ADMIN_Carabo"));
+        assertFalse(RolePolicy.permits("/external-documents", "POST", operator));
+        assertFalse(RolePolicy.permits("/external-documents/id/xml", "GET", operator));
+        assertFalse(RolePolicy.permits("/external-documents", "POST", supervisor));
+        assertTrue(RolePolicy.permits("/external-documents/id/xml", "GET", supervisor));
+        assertTrue(RolePolicy.permits("/external-documents", "POST", admin));
+    }
+
+    @Test
     void operatorCanReadAndEmitButCannotAdministerOrRetry() {
         var access = new HumanAccessService.Access(true, false, Set.of("OPERATOR_Carabo"));
         assertTrue(RolePolicy.permits("/documents", "GET", access));

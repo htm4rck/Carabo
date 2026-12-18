@@ -19,6 +19,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Function;
 import org.hibernate.cfg.Configuration;
 import org.junit.jupiter.api.*;
@@ -100,6 +102,40 @@ class DispatchGuidePersistenceTest {
         assertNull(tx(em->service(em).claimSubmission(guide.getId(),business)));
         assertTrue(tx(em->service(em).findSubmissionsDue(20)).isEmpty());
         assertTrue(tx(em->service(em).getSignedXml(guide.getId(),business)).isPresent());
+    }
+    @Test void concurrentWorkersClaimOneSubmissionAndAllocateOneNumber() throws Exception {
+        var guide = tx(em -> service(em).emit(request()));
+        configure();
+        var claimed = new CompletableFuture<Void>();
+        var commit = new CompletableFuture<Void>();
+        var firstWorker = CompletableFuture.supplyAsync(() -> tx(em -> {
+            var submission = service(em).claimSubmission(guide.getId(), business);
+            claimed.complete(null);
+            commit.orTimeout(10, TimeUnit.SECONDS).join();
+            return submission;
+        }));
+        try {
+            claimed.get(5, TimeUnit.SECONDS);
+            var secondStarted = new CompletableFuture<Void>();
+            var secondWorker = CompletableFuture.supplyAsync(() -> tx(em -> {
+                secondStarted.complete(null);
+                return service(em).claimSubmission(guide.getId(), business);
+            }));
+            secondStarted.get(5, TimeUnit.SECONDS);
+            assertThrows(TimeoutException.class, () -> secondWorker.get(250, TimeUnit.MILLISECONDS));
+            commit.complete(null);
+            assertNotNull(firstWorker.get(5, TimeUnit.SECONDS));
+            assertNull(secondWorker.get(5, TimeUnit.SECONDS));
+        } finally {
+            commit.complete(null);
+        }
+        var persisted = read(guide.getId());
+        assertEquals(DocumentStatus.SIGNED, persisted.getStatus());
+        assertEquals(1, persisted.getNumber());
+        var sequence = tx(em -> (Number) em.createNativeQuery(
+            "SELECT last_number FROM carabo.document_sequence WHERE business_code = :business")
+            .setParameter("business", business).getSingleResult());
+        assertEquals(1, sequence.intValue());
     }
     @Test void rollsBackGuideAndIdempotencyChangesTogether(){
         assertThrows(IllegalStateException.class,()->tx(em->{service(em).emit(request());throw new IllegalStateException("rollback");}));

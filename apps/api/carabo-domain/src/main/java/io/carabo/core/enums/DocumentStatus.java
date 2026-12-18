@@ -1,6 +1,7 @@
 package io.carabo.core.enums;
 
 public enum DocumentStatus {
+    QUEUED,
     PENDING,
     BLOCKED_CONFIGURATION,
     RETRY_PENDING,

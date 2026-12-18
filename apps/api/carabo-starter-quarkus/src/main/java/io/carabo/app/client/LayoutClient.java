@@ -193,6 +193,7 @@ public class LayoutClient {
         receiver.put("address", doc.getReceiverAddress());
         data.put("receiver", receiver);
 
+        data.put("operationType", doc.getOperationType());
         // Lines
         List<Map<String, Object>> lines = doc.getLines().stream()
             .sorted(java.util.Comparator.comparing(DocumentLine::getLineNumber)).map(line -> {
@@ -203,6 +204,8 @@ public class LayoutClient {
             l.put("unitCode", line.getUnitCode());
             l.put("quantity", line.getQuantity());
             l.put("unitPrice", line.getUnitPrice());
+            l.put("affectationCode", line.getAffectationCode());
+            if ("35".equals(line.getAffectationCode())) l.put("referenceUnitPrice", line.getGrossPrice());
             l.put("discount", line.getDiscount());
             l.put("taxBase", line.getTaxBase());
             l.put("igvAmount", line.getIgvAmount());

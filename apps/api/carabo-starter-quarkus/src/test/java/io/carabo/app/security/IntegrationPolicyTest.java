@@ -6,6 +6,18 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class IntegrationPolicyTest {
     @Test
+    void archivalPermissionIsSeparateFromIssuingAndReading() {
+        String archive = "/external-documents";
+        String original = archive + "/513fa2c8-9c9a-4d15-ae9c-c9ea93797733/xml";
+        assertTrue(IntegrationPolicy.permits(archive, "POST", Set.of("DOCUMENT_IMPORT")));
+        assertFalse(IntegrationPolicy.permits(archive, "POST", Set.of("DOCUMENT_EMIT", "DOCUMENT_INGEST")));
+        assertFalse(IntegrationPolicy.permits("/documents/ingest", "POST", Set.of("DOCUMENT_IMPORT")));
+        assertFalse(IntegrationPolicy.permits("/documents/emit", "POST", Set.of("DOCUMENT_IMPORT")));
+        assertFalse(IntegrationPolicy.permits(original, "GET", Set.of("DOCUMENT_IMPORT")));
+        assertTrue(IntegrationPolicy.permits(original, "GET", Set.of("DOCUMENT_READ")));
+    }
+
+    @Test
     void fiscalRecoveryRequiresExplicitEmitScope() {
         String document = "/documents/513fa2c8-9c9a-4d15-ae9c-c9ea93797733";
         assertFalse(IntegrationPolicy.permits(document + "/retry", "POST", Set.of("DOCUMENT_READ")));
@@ -27,6 +39,14 @@ class IntegrationPolicyTest {
         Set<String> scopes = Set.of("DOCUMENT_INGEST", "DOCUMENT_READ");
         assertTrue(IntegrationPolicy.permits("/documents/ingest", "POST", scopes));
         assertTrue(IntegrationPolicy.permits("/documents/validate", "POST", scopes));
+        assertTrue(IntegrationPolicy.permits("/documents/validate-batch", "POST", scopes));
+        String batch = "/documents/ingestion-batches";
+        String exported = batch + "/513fa2c8-9c9a-4d15-ae9c-c9ea93797733/export";
+        assertTrue(IntegrationPolicy.permits(batch, "POST", Set.of("DOCUMENT_INGEST")));
+        assertFalse(IntegrationPolicy.permits(batch, "POST", Set.of("DOCUMENT_READ")));
+        assertTrue(IntegrationPolicy.permits(exported, "GET", Set.of("DOCUMENT_READ")));
+        assertFalse(IntegrationPolicy.permits(exported, "GET", Set.of("DOCUMENT_INGEST")));
+        assertFalse(IntegrationPolicy.permits("/documents/validate-batch", "POST", Set.of("DOCUMENT_IMPORT")));
         assertTrue(IntegrationPolicy.permits("/documents/external/order-1", "GET", scopes));
         assertFalse(IntegrationPolicy.permits("/documents/emit", "POST", scopes));
         assertFalse(IntegrationPolicy.permits("/dispatch-guides/emit", "POST", scopes));

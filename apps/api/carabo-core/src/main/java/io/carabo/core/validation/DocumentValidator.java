@@ -142,6 +142,13 @@ public class DocumentValidator {
             errors.add("El documento debe tener al menos una línea");
             return;
         }
+        boolean gift = doc.containsFreeTransfer();
+        boolean advance = "0104".equals(doc.getOperationType());
+        if (!advance && !"0101".equals(doc.getOperationType())) errors.add("Tipo de operación no soportado");
+        if ((advance || gift) && (doc.getDocType() != DocumentType.INVOICE || doc.getDueDate() != null
+                || !"PEN".equals(doc.getCurrency()) || (advance && gift))) {
+            errors.add("El perfil de anticipo o gratuidad exige factura al contado en PEN");
+        }
         for (int i = 0; i < doc.getLines().size(); i++) {
             DocumentLine line = doc.getLines().get(i);
             String prefix = "Línea " + (i + 1) + ": ";
@@ -159,6 +166,29 @@ public class DocumentValidator {
             }
             if (line.getTaxBase() == null || line.getTaxBase().compareTo(BigDecimal.ZERO) < 0) {
                 errors.add(prefix + "base imponible inválida");
+            }
+            if (line.getDiscount() != null && (line.getDiscount().signum() < 0
+                || (line.getQuantity() != null && line.getUnitPrice() != null
+                    && line.getDiscount().compareTo(line.getQuantity().multiply(line.getUnitPrice())) > 0))) {
+                errors.add(prefix + "descuento fuera del importe de la línea");
+            }
+            if (gift) {
+                if (!"35".equals(line.getAffectationCode()) || line.getGrossPrice() == null
+                    || line.getQuantity() == null || line.getGrossPrice().multiply(line.getQuantity())
+                        .setScale(2, java.math.RoundingMode.HALF_UP).signum() <= 0
+                    || valueOrZero(line.getUnitPrice()).signum() != 0 || valueOrZero(line.getDiscount()).signum() != 0
+                    || valueOrZero(line.getTaxBase()).signum() != 0) {
+                    errors.add(prefix + "transferencia 35 requiere valor referencial y precio de venta cero, sin descuentos ni mezcla");
+                }
+            } else if (line.getTaxBase() != null && line.getTaxBase().signum() == 0) {
+                errors.add(prefix + "una venta sin importe requiere una transferencia gratuita explícita");
+            }
+            if (advance && !"10".equals(line.getAffectationCode())) {
+                errors.add(prefix + "el anticipo 0104 requiere afectación 10 en este perfil");
+            }
+            if (valueOrZero(line.getDiscount()).signum() > 0 && (line.getDiscount().stripTrailingZeros().scale() > 2
+                    || !(doc.getDocType() == DocumentType.INVOICE || doc.getDocType() == DocumentType.RECEIPT))) {
+                errors.add(prefix + "descuento sólo en factura o boleta y con hasta dos decimales");
             }
             if (line.getIgvAmount() == null || line.getIgvAmount().compareTo(BigDecimal.ZERO) < 0) {
                 errors.add(prefix + "IGV inválido");
@@ -205,8 +235,7 @@ public class DocumentValidator {
         }
         if (doc.getTotal() != null && doc.getTaxBase() != null && doc.getIgvAmount() != null) {
             BigDecimal expectedTotal = doc.getTaxBase().add(doc.getIgvAmount())
-                .add(valueOrZero(doc.getIscAmount())).add(valueOrZero(doc.getOtherTaxes()))
-                .subtract(valueOrZero(doc.getDiscountTotal()));
+                .add(valueOrZero(doc.getIscAmount())).add(valueOrZero(doc.getOtherTaxes()));
             if (doc.getTotal().subtract(expectedTotal).abs().compareTo(new BigDecimal("0.02")) > 0) {
                 errors.add("Total no cuadra: esperado " + expectedTotal + ", recibido " + doc.getTotal());
             }

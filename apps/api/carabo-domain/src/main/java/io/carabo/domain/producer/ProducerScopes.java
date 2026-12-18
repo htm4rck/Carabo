@@ -6,7 +6,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 public final class ProducerScopes {
-    public static final Set<String> ALLOWED = Set.of("DOCUMENT_INGEST", "DOCUMENT_READ", "DOCUMENT_EMIT");
+    public static final Set<String> ALLOWED = Set.of("DOCUMENT_INGEST", "DOCUMENT_READ", "DOCUMENT_EMIT", "DOCUMENT_IMPORT");
     private ProducerScopes() {}
 
     public static Set<String> parse(String stored) {

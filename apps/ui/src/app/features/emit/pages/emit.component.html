@@ -3,232 +3,325 @@
   <p class="gray-color">Emitir un documento electrónico manualmente</p>
 </div>
 
-<form #emitForm="ngForm" (ngSubmit)="emit()">
-  <p class="required-note">
-    <span aria-hidden="true">*</span> Completa los datos obligatorios antes de emitir.
-  </p>
-  <div class="form-grid">
-    <mat-card>
-      <mat-card-header
-        ><h3 style="margin: 0; padding: 16px 16px 0">Datos del Documento</h3></mat-card-header
-      >
-      <mat-card-content style="padding: 16px">
-        <div class="row">
-          <mat-form-field appearance="outline">
-            <mat-label>Tipo de Documento</mat-label>
-            <mat-select name="docType" [(ngModel)]="form.docType" required>
-              <mat-option value="01">Factura</mat-option>
-              <mat-option value="03">Boleta</mat-option>
-              <mat-option value="07">Nota de Crédito</mat-option>
-              <mat-option value="08">Nota de Débito</mat-option>
-            </mat-select>
-          </mat-form-field>
-          <mat-form-field appearance="outline">
-            <mat-label>Moneda</mat-label>
-            <mat-select name="currency" [(ngModel)]="form.currency" required>
-              <mat-option value="PEN">PEN - Soles</mat-option>
-              <mat-option value="USD">USD - Dólares</mat-option>
-            </mat-select>
-          </mat-form-field>
-          <mat-form-field appearance="outline">
-            <mat-label>Serie (opcional)</mat-label>
-            <input
-              matInput
-              name="series"
-              [(ngModel)]="form.series"
-              placeholder="F001"
-              maxlength="10"
-            />
-          </mat-form-field>
-        </div>
+@if (message) {
+  <p role="status">{{ message }}</p>
+}
 
-        <mat-divider style="margin: 12px 0"></mat-divider>
-        <h4>Receptor</h4>
-        <div class="row">
-          <mat-form-field appearance="outline">
-            <mat-label>Tipo Doc.</mat-label>
-            <mat-select name="receiverDocType" [(ngModel)]="form.receiver.docType" required>
-              <mat-option value="6">RUC</mat-option>
-              <mat-option value="1">DNI</mat-option>
-              <mat-option value="4">CE</mat-option>
-              <mat-option value="0">Sin doc.</mat-option>
-            </mat-select>
-          </mat-form-field>
-          <mat-form-field appearance="outline">
-            <mat-label>Número</mat-label>
-            <input
-              matInput
-              name="receiverDoc"
-              [(ngModel)]="form.receiver.doc"
-              inputmode="numeric"
-              maxlength="11"
-              required
-            />
-          </mat-form-field>
-          <mat-form-field appearance="outline" style="flex: 2">
-            <mat-label>Razón Social / Nombre</mat-label>
-            <input
-              matInput
-              name="receiverName"
-              [(ngModel)]="form.receiver.name"
-              maxlength="300"
-              required
-            />
-          </mat-form-field>
-        </div>
-
-        @if (form.docType === '07' || form.docType === '08') {
-          <mat-divider style="margin: 12px 0"></mat-divider>
-          <h4>Documento de Referencia</h4>
+@if (pending; as intent) {
+  <mat-card>
+    <mat-card-content>
+      <h2>Solicitud guardada</h2>
+      <p>{{ intent.series }}-{{ intent.number }} · {{ intent.issueDate }}</p>
+      <p>Consulta el estado del comprobante o reenvía la solicitud con la misma referencia.</p>
+      <div class="actions-bar">
+        <button
+          type="button"
+          mat-stroked-button
+          (click)="check()"
+          [disabled]="emitting || storageFailed"
+        >
+          Consultar estado
+        </button>
+        <button
+          type="button"
+          mat-raised-button
+          color="primary"
+          (click)="resend()"
+          [disabled]="emitting || storageFailed"
+        >
+          Reenviar solicitud
+        </button>
+      </div>
+    </mat-card-content>
+  </mat-card>
+} @else if (result; as document) {
+  <mat-card>
+    <mat-card-content>
+      <h2>Resultado de la solicitud</h2>
+      @if (document.fullNumber) {
+        <p>Comprobante {{ document.fullNumber }}</p>
+      }
+      <p>Estado informado por Carabo {{ document.status }}</p>
+      @if (document.sunatResponse) {
+        <p>{{ document.sunatResponse }}</p>
+      }
+      <div class="actions-bar">
+        <button type="button" mat-stroked-button (click)="openDocuments()">Ver documentos</button>
+        <button
+          type="button"
+          mat-raised-button
+          color="primary"
+          (click)="newDocument()"
+          [disabled]="storageFailed"
+        >
+          Nuevo documento
+        </button>
+      </div>
+    </mat-card-content>
+  </mat-card>
+} @else {
+  <form #emitForm="ngForm" (ngSubmit)="emit(emitForm)">
+    <p class="required-note">
+      <span aria-hidden="true">*</span> Completa los datos obligatorios antes de emitir.
+    </p>
+    <div class="form-grid">
+      <mat-card>
+        <mat-card-header
+          ><h3 style="margin: 0; padding: 16px 16px 0">Datos del Documento</h3></mat-card-header
+        >
+        <mat-card-content style="padding: 16px">
           <div class="row">
             <mat-form-field appearance="outline">
-              <mat-label>Tipo</mat-label>
-              <mat-select name="referenceDocType" [(ngModel)]="form.reference.docType" required>
+              <mat-label>Tipo de Documento</mat-label>
+              <mat-select name="docType" [(ngModel)]="form.docType" required>
                 <mat-option value="01">Factura</mat-option>
                 <mat-option value="03">Boleta</mat-option>
+                <mat-option value="07">Nota de Crédito</mat-option>
+                <mat-option value="08">Nota de Débito</mat-option>
               </mat-select>
             </mat-form-field>
             <mat-form-field appearance="outline">
-              <mat-label>Serie</mat-label>
+              <mat-label>Moneda</mat-label>
+              <mat-select name="currency" [(ngModel)]="form.currency" required>
+                <mat-option value="PEN">PEN - Soles</mat-option>
+                <mat-option value="USD">USD - Dólares</mat-option>
+              </mat-select>
+            </mat-form-field>
+            <mat-form-field appearance="outline">
+              <mat-label>Serie asignada</mat-label>
               <input
                 matInput
-                name="referenceSeries"
-                [(ngModel)]="form.reference.series"
-                maxlength="10"
+                name="series"
+                [(ngModel)]="form.series"
+                placeholder="F001"
+                maxlength="4"
+                pattern="[FBfb][A-Za-z0-9]{3}"
                 required
               />
+            </mat-form-field>
+            <mat-form-field appearance="outline">
+              <mat-label>Correlativo asignado</mat-label>
+              <input
+                matInput
+                name="number"
+                type="number"
+                [(ngModel)]="form.number"
+                min="1"
+                max="99999999"
+                step="1"
+                required
+              />
+            </mat-form-field>
+            <mat-form-field appearance="outline">
+              <mat-label>Fecha de emisión</mat-label>
+              <input matInput name="issueDate" type="date" [(ngModel)]="form.issueDate" required />
+            </mat-form-field>
+          </div>
+
+          <mat-divider style="margin: 12px 0"></mat-divider>
+          <h4>Receptor</h4>
+          <div class="row">
+            <mat-form-field appearance="outline">
+              <mat-label>Tipo Doc.</mat-label>
+              <mat-select name="receiverDocType" [(ngModel)]="form.receiver.docType" required>
+                <mat-option value="6">RUC</mat-option>
+                <mat-option value="1">DNI</mat-option>
+                <mat-option value="4">CE</mat-option>
+                <mat-option value="0">Sin doc.</mat-option>
+              </mat-select>
             </mat-form-field>
             <mat-form-field appearance="outline">
               <mat-label>Número</mat-label>
               <input
                 matInput
-                name="referenceNumber"
-                type="number"
-                [(ngModel)]="form.reference.number"
-                min="1"
+                name="receiverDoc"
+                [(ngModel)]="form.receiver.doc"
+                inputmode="numeric"
+                maxlength="11"
                 required
               />
             </mat-form-field>
             <mat-form-field appearance="outline" style="flex: 2">
-              <mat-label>Motivo</mat-label>
+              <mat-label>Razón Social / Nombre</mat-label>
               <input
                 matInput
-                name="referenceReason"
-                [(ngModel)]="form.reference.reason"
-                maxlength="500"
+                name="receiverName"
+                [(ngModel)]="form.receiver.name"
+                maxlength="300"
                 required
               />
             </mat-form-field>
           </div>
-        }
-      </mat-card-content>
-    </mat-card>
 
-    <mat-card>
-      <mat-card-header
-        ><h3 style="margin: 0; padding: 16px 16px 0">Líneas de Detalle</h3></mat-card-header
+          @if (form.docType === '07' || form.docType === '08') {
+            <mat-divider style="margin: 12px 0"></mat-divider>
+            <h4>Documento de Referencia</h4>
+            <div class="row">
+              <mat-form-field appearance="outline">
+                <mat-label>Tipo</mat-label>
+                <mat-select name="referenceDocType" [(ngModel)]="form.reference.docType" required>
+                  <mat-option value="01">Factura</mat-option>
+                  <mat-option value="03">Boleta</mat-option>
+                </mat-select>
+              </mat-form-field>
+              <mat-form-field appearance="outline">
+                <mat-label>Serie</mat-label>
+                <input
+                  matInput
+                  name="referenceSeries"
+                  [(ngModel)]="form.reference.series"
+                  maxlength="4"
+                  pattern="[FBfb][A-Za-z0-9]{3}"
+                  required
+                />
+              </mat-form-field>
+              <mat-form-field appearance="outline">
+                <mat-label>Número</mat-label>
+                <input
+                  matInput
+                  name="referenceNumber"
+                  type="number"
+                  [(ngModel)]="form.reference.number"
+                  min="1"
+                  max="99999999"
+                  step="1"
+                  required
+                />
+              </mat-form-field>
+              <mat-form-field appearance="outline">
+                <mat-label>Código de motivo</mat-label>
+                <input
+                  matInput
+                  name="referenceReasonCode"
+                  [(ngModel)]="form.reference.reasonCode"
+                  inputmode="numeric"
+                  maxlength="2"
+                  pattern="[0-9]{2}"
+                  required
+                />
+              </mat-form-field>
+              <mat-form-field appearance="outline" style="flex: 2">
+                <mat-label>Motivo</mat-label>
+                <input
+                  matInput
+                  name="referenceReason"
+                  [(ngModel)]="form.reference.reason"
+                  maxlength="500"
+                  required
+                />
+              </mat-form-field>
+            </div>
+          }
+        </mat-card-content>
+      </mat-card>
+
+      <mat-card>
+        <mat-card-header
+          ><h3 style="margin: 0; padding: 16px 16px 0">Líneas de Detalle</h3></mat-card-header
+        >
+        <mat-card-content style="padding: 16px">
+          @for (line of form.lines; track $index; let i = $index) {
+            <div class="line-row">
+              <mat-form-field appearance="outline" class="code-field">
+                <mat-label>Código</mat-label>
+                <input
+                  matInput
+                  [name]="'productCode-' + i"
+                  [(ngModel)]="line.productCode"
+                  maxlength="50"
+                />
+              </mat-form-field>
+              <mat-form-field appearance="outline" class="desc-field">
+                <mat-label>Descripción</mat-label>
+                <input
+                  matInput
+                  [name]="'productName-' + i"
+                  [(ngModel)]="line.productName"
+                  maxlength="500"
+                  required
+                />
+              </mat-form-field>
+              <mat-form-field appearance="outline" class="num-field">
+                <mat-label>Cant.</mat-label>
+                <input
+                  matInput
+                  [name]="'quantity-' + i"
+                  type="number"
+                  [(ngModel)]="line.quantity"
+                  min="0.0001"
+                  step="any"
+                  required
+                />
+              </mat-form-field>
+              <mat-form-field appearance="outline" class="num-field">
+                <mat-label>P. Unit.</mat-label>
+                <input
+                  matInput
+                  [name]="'unitPrice-' + i"
+                  type="number"
+                  [(ngModel)]="line.unitPrice"
+                  min="0.01"
+                  step="0.01"
+                  required
+                />
+              </mat-form-field>
+              <mat-form-field appearance="outline" class="num-field">
+                <mat-label>Dscto.</mat-label>
+                <input
+                  matInput
+                  [name]="'discount-' + i"
+                  type="number"
+                  [(ngModel)]="line.discount"
+                  min="0"
+                  step="0.01"
+                />
+              </mat-form-field>
+              <button
+                type="button"
+                mat-icon-button
+                color="warn"
+                (click)="removeLine(i)"
+                [disabled]="form.lines.length <= 1"
+                [attr.aria-label]="'Eliminar línea ' + (i + 1)"
+              >
+                <mat-icon>delete</mat-icon>
+              </button>
+            </div>
+          }
+          <button type="button" mat-stroked-button (click)="addLine()">
+            <mat-icon>add</mat-icon> Agregar línea
+          </button>
+
+          <mat-divider style="margin: 16px 0"></mat-divider>
+          <div class="totals-preview">
+            <div class="total-row">
+              <span>Subtotal:</span
+              ><span>{{ form.currency }} {{ subtotal | number: '1.2-2' }}</span>
+            </div>
+            <div class="total-row">
+              <span>IGV (18%):</span><span>{{ form.currency }} {{ igv | number: '1.2-2' }}</span>
+            </div>
+            <div class="total-row total-final">
+              <span>TOTAL:</span><span>{{ form.currency }} {{ total | number: '1.2-2' }}</span>
+            </div>
+          </div>
+        </mat-card-content>
+      </mat-card>
+    </div>
+
+    <div class="actions-bar" aria-live="polite">
+      <span class="action-hint"
+        >Usa la serie y el correlativo asignados por la autoridad de numeración de tu empresa.</span
       >
-      <mat-card-content style="padding: 16px">
-        @for (line of form.lines; track $index; let i = $index) {
-          <div class="line-row">
-            <mat-form-field appearance="outline" class="code-field">
-              <mat-label>Código</mat-label>
-              <input
-                matInput
-                [name]="'productCode-' + i"
-                [(ngModel)]="line.productCode"
-                maxlength="50"
-              />
-            </mat-form-field>
-            <mat-form-field appearance="outline" class="desc-field">
-              <mat-label>Descripción</mat-label>
-              <input
-                matInput
-                [name]="'productName-' + i"
-                [(ngModel)]="line.productName"
-                maxlength="500"
-                required
-              />
-            </mat-form-field>
-            <mat-form-field appearance="outline" class="num-field">
-              <mat-label>Cant.</mat-label>
-              <input
-                matInput
-                [name]="'quantity-' + i"
-                type="number"
-                [(ngModel)]="line.quantity"
-                min="0.0001"
-                step="any"
-                required
-              />
-            </mat-form-field>
-            <mat-form-field appearance="outline" class="num-field">
-              <mat-label>P. Unit.</mat-label>
-              <input
-                matInput
-                [name]="'unitPrice-' + i"
-                type="number"
-                [(ngModel)]="line.unitPrice"
-                min="0.01"
-                step="0.01"
-                required
-              />
-            </mat-form-field>
-            <mat-form-field appearance="outline" class="num-field">
-              <mat-label>Dscto.</mat-label>
-              <input
-                matInput
-                [name]="'discount-' + i"
-                type="number"
-                [(ngModel)]="line.discount"
-                min="0"
-                step="0.01"
-              />
-            </mat-form-field>
-            <button
-              type="button"
-              mat-icon-button
-              color="warn"
-              (click)="removeLine(i)"
-              [disabled]="form.lines.length <= 1"
-              [attr.aria-label]="'Eliminar línea ' + (i + 1)"
-            >
-              <mat-icon>delete</mat-icon>
-            </button>
-          </div>
-        }
-        <button type="button" mat-stroked-button (click)="addLine()">
-          <mat-icon>add</mat-icon> Agregar línea
-        </button>
-
-        <mat-divider style="margin: 16px 0"></mat-divider>
-        <div class="totals-preview">
-          <div class="total-row">
-            <span>Subtotal:</span><span>{{ form.currency }} {{ subtotal | number: '1.2-2' }}</span>
-          </div>
-          <div class="total-row">
-            <span>IGV (18%):</span><span>{{ form.currency }} {{ igv | number: '1.2-2' }}</span>
-          </div>
-          <div class="total-row total-final">
-            <span>TOTAL:</span><span>{{ form.currency }} {{ total | number: '1.2-2' }}</span>
-          </div>
-        </div>
-      </mat-card-content>
-    </mat-card>
-  </div>
-
-  <div class="actions-bar" aria-live="polite">
-    <span class="action-hint"
-      >Revisa el total antes de continuar. La emisión asignará el correlativo fiscal.</span
-    >
-    <button
-      type="submit"
-      mat-raised-button
-      color="primary"
-      [disabled]="emitForm.invalid || emitting || total <= 0"
-    >
-      <mat-icon>{{ emitting ? 'hourglass_top' : 'send' }}</mat-icon>
-      {{ emitting ? 'Emitiendo…' : 'Emitir documento' }}
-    </button>
-  </div>
-</form>
+      <button
+        type="submit"
+        mat-raised-button
+        color="primary"
+        [disabled]="emitForm.invalid || emitting || storageFailed || total <= 0"
+      >
+        <mat-icon>{{ emitting ? 'hourglass_top' : 'send' }}</mat-icon>
+        {{ emitting ? 'Emitiendo…' : 'Emitir documento' }}
+      </button>
+    </div>
+  </form>
+}

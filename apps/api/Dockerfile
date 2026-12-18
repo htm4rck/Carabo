@@ -32,6 +32,16 @@ RUN mkdir -p /app/migrations \
     && cp /migrations/016-customer-document-mail.sql /app/migrations/V15__customer_document_mail.sql \
     && cp /migrations/017-fiscal-routing.sql /app/migrations/V16__fiscal_routing.sql \
     && cp /migrations/018-original-credit-precision.sql /app/migrations/V17__original_credit_precision.sql \
+    && cp /migrations/019-external-document-archive.sql /app/migrations/V18__external_document_archive.sql \
+    && cp /migrations/020-document-ingestion-batches.sql /app/migrations/V19__document_ingestion_batches.sql \
+    && cp /migrations/021-capture-profile.sql /app/migrations/V20__capture_profile.sql \
+    && cp /migrations/022-operation-type.sql /app/migrations/V21__operation_type.sql \
+    && cp /migrations/023-fiscal-reconciliation.sql /app/migrations/V22__fiscal_reconciliation.sql \
+    && test -s /app/migrations/V22__fiscal_reconciliation.sql \
+    && test -s /app/migrations/V21__operation_type.sql \
+    && test -s /app/migrations/V20__capture_profile.sql \
+    && test -s /app/migrations/V19__document_ingestion_batches.sql \
+    && test -s /app/migrations/V18__external_document_archive.sql \
     && test -s /app/migrations/V17__original_credit_precision.sql \
     && test -s /app/migrations/V16__fiscal_routing.sql \
     && test -s /app/migrations/V1__document_schema.sql \

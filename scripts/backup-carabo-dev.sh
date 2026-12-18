@@ -20,9 +20,9 @@ docker exec "$POSTGRES_CONTAINER" sh -lc \
 
 absolute_backup_dir="$(cd "$BACKUP_DIR" && pwd)"
 docker run --rm --volume "$STORAGE_VOLUME:/source:ro" --volume "$absolute_backup_dir:/backup" \
-  alpine:3.21 tar -C /source -czf /backup/documents.tar.gz .
+  "${CARABO_ARCHIVE_IMAGE:-alpine:3.21}" tar -C /source -czf /backup/documents.tar.gz .
 docker run --rm --volume "$CERTS_VOLUME:/source:ro" --volume "$absolute_backup_dir:/backup" \
-  alpine:3.21 tar -C /source -czf /backup/certificates.tar.gz .
+  "${CARABO_ARCHIVE_IMAGE:-alpine:3.21}" tar -C /source -czf /backup/certificates.tar.gz .
 
 docker inspect "$POSTGRES_CONTAINER" --format '{{.Image}}' > "$BACKUP_DIR/postgres-image.txt"
 (cd "$BACKUP_DIR" && sha256sum database.dump documents.tar.gz certificates.tar.gz postgres-image.txt > SHA256SUMS)

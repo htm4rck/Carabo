@@ -16,7 +16,6 @@ import jakarta.inject.Inject;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import jakarta.transaction.Transactional;
-import java.io.FileInputStream;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.time.Instant;
@@ -45,6 +44,9 @@ public class DispatchGuideService {
 
   @ConfigProperty(name = "carabo.certs.base-path", defaultValue = "/app/certs")
   String certsBasePath;
+
+  @ConfigProperty(name = "carabo.certs.trust-anchors")
+  java.util.Optional<String> trustAnchors = java.util.Optional.empty();
 
   @ConfigProperty(name = "carabo.storage.base-path", defaultValue = "/app/storage/documents")
   String storagePath;
@@ -565,11 +567,7 @@ public class DispatchGuideService {
 
   private XmlSigner createSigner(Tenant tenant) {
     try {
-      String certPath = Path.of(certsBasePath, tenant.getCertificateFile()).toString();
-      return new XmlSigner(
-          new FileInputStream(certPath),
-          secretResolver.resolve(tenant.getCertificatePassword()),
-          tenant.getCertificateAlias());
+      return FiscalSigning.load(tenant, certsBasePath, trustAnchors, secretResolver);
     } catch (Exception e) {
       throw new RuntimeException(
           "Cannot load certificate for tenant " + tenant.getBusinessCode(), e);

@@ -57,6 +57,66 @@ Sin clave maestra válida la UI deshabilita el guardado y la API rechaza las esc
 
 Los certificados también se guardan con nombres versionados para que una transacción fallida no sobrescriba el certificado activo. Un fallo posterior a la escritura del archivo puede dejar una versión sin referencia: limpiar únicamente archivos que no estén referenciados en BD y una vez cerradas las transacciones, conservando las versiones necesarias para recuperación.
 
+## Recuperar una emisión manual
+
+En **Emisión Manual**, ingresa la serie y el correlativo que asignó la autoridad de numeración de la empresa. Al confirmar, Carabo conserva los datos y la clave de la solicitud en la pestaña, asociados al usuario y a la empresa activa.
+
+Si se pierde la respuesta o se recarga la pestaña, abre **Solicitud guardada** y usa **Consultar estado**. Si Carabo aún no encuentra el comprobante, **Reenviar solicitud** utiliza el mismo contenido y la misma clave. Una respuesta de validación permite corregir el formulario. Un documento registrado se muestra con su estado fiscal real.
+
+Si se cerró la pestaña, busca el comprobante por empresa, serie y número en **Documentos** antes de preparar otra solicitud. La prueba de Chromium simuló una respuesta perdida, recarga, cambio de empresa, consulta y reenvío. La aceptación con emisor y perfil fiscales queda registrada por ambiente.
+
+## Custodia de comprobantes emitidos fuera de Carabo
+
+`POST /external-documents` recibe facturas, boletas y notas UBL ya emitidas para el RUC y ambiente activos. Registra la identidad fiscal, el origen, el identificador externo, el actor, los hashes y los archivos originales. La custodia queda fuera del circuito de emisión, inventario y contabilidad.
+
+- Un administrador de Carabo o Root puede cargar con su sesión y el encabezado `business-code`. El cuerpo identifica el origen con `sourceCode`. Un productor usa `X-Api-Key` y el permiso **Custodiar comprobantes ya emitidos** (`DOCUMENT_IMPORT`). Su origen proviene de la credencial. La consulta requiere Supervisor/Admin/Root en la empresa o `DOCUMENT_READ` en el productor que creó el expediente.
+- Enviar `kind` con valor `ALREADY_ISSUED`, `environment` con el ambiente de origen, `externalId` con la referencia estable y `xml` con `base64` y `sha256`. El campo `cdr` es opcional y tiene la misma forma. El hash hexadecimal en minúsculas se calcula sobre los bytes originales, antes de convertir a Base64. Cada archivo admite hasta 1 MiB. El CDR admite XML o ZIP con un solo XML.
+- La primera carga devuelve HTTP 201. Un reenvío idéntico recupera el mismo expediente con HTTP 200. Para incorporar el CDR pendiente, reenviar el mismo XML y referencia junto al CDR. Una evidencia distinta para una identidad o referencia ya archivada devuelve HTTP 409. Si se pierde el acuse, conservar y repetir el archivo original.
+- `GET /external-documents/{id}` recupera el expediente. Las rutas `/{id}/xml` y `/{id}/cdr` descargan los bytes originales. `PENDING_CDR` identifica un CDR faltante. `CDR_PROVIDED` incluye el código reportado por el original. `STRUCTURAL_ONLY` identifica la comprobación de estructura, identidad y hashes. La autenticidad fiscal se concilia con la autoridad del emisor. [Manual del programador SUNAT](https://cpe.sunat.gob.pe/sites/default/files/inline-files/manual_programador%20%281%29.pdf#page=44).
+- Conservar la clave maestra de Carabo con el respaldo de la base. Se cifra cada artefacto con AES-GCM vinculado a empresa, expediente y tipo. Antes del corte, validar Flyway V17 y V18 en una restauración del ambiente de destino. V17 conserva la migración de precisión instalada en Birdport. V18 agrega el archivo externo.
+
+## Prevalidar un lote de solicitudes por emitir
+
+`POST /documents/validate-batch` recibe un JSON de hasta 1 MiB con 1–100 solicitudes. Enviar `Content-Type: application/json` y `X-File-SHA256` con el SHA-256 de los bytes exactos. El productor utiliza `DOCUMENT_INGEST`. La respuesta incluye el reporte por fila, duplicados internos de referencia o correlativo y el hash calculado. Cada solicitud incluye serie, número, moneda, fecha y referencia estable. `cutoffAt` identifica el corte declarado por el productor.
+
+El [esquema CARABO_DOCUMENTOS_V1](../../examples/carabo-documentos-v1.schema.json) permite comprobar la forma del archivo antes de enviarlo. La API comprueba también la fecha fiscal, la compatibilidad de la serie, la correspondencia de referencias, los números repetidos y la precisión de los importes.
+
+```json
+{
+  "format": "CARABO_DOCUMENTOS_V1",
+  "intent": "TO_ISSUE",
+  "environment": "BETA",
+  "cutoffAt": "2026-12-15T00:00:00Z",
+  "documents": [
+    {
+      "externalId": "erp-42",
+      "docType": "01",
+      "series": "F001",
+      "number": 42,
+      "issueDate": "2026-12-14",
+      "currency": "PEN",
+      "receiver": {"docType": "6", "doc": "20131312955", "name": "Cliente de prueba"},
+      "lines": [
+        {"productCode": "P1", "productName": "Servicio", "unitCode": "NIU", "quantity": 1, "unitPrice": 100, "affectationCode": "10"}
+      ]
+    }
+  ]
+}
+```
+
+Ante errores, corregir el archivo, calcular de nuevo su hash y repetir la validación. Usa el RUC y el canal configurados para la empresa. El contrato del lote rechaza ambos campos en las filas y conserva los valores decimales con la precisión de persistencia. Los comprobantes ya emitidos se incorporan por `/external-documents`.
+
+### Confirmar y conciliar el lote
+
+1. Enviar los mismos bytes mediante `POST /documents/ingestion-batches`, con `Content-Type: application/json`, `X-File-SHA256` y `X-Confirm-Intent: TO_ISSUE`. Se requiere el permiso de productor `DOCUMENT_INGEST` o una sesión de Supervisor, Admin o Root en la empresa. Si alguna fila falla o su identidad fiscal ya existe, se rechaza la confirmación completa. HTTP 202 devuelve el ID duradero y la ubicación del lote.
+2. Si se pierde el acuse, repetir la misma solicitud. HTTP 200 recupera el lote y los IDs originales. Para consultar el avance usa `GET /documents/ingestion-batches/{id}`. Una API key requiere `DOCUMENT_READ` y sólo consulta los lotes de su productor.
+3. Descargar `GET /documents/ingestion-batches/{id}/export` para conciliar referencias, fechas, estados y montos. Los importes se devuelven como cadenas decimales, con totales por moneda, tipo y estado. Cada fila enlaza el XML y el CDR, que se descargan cuando están disponibles. El recibo representa el estado actual al consultarlo. El ERP registra por separado su acuse de importación.
+4. Si el proceso queda bloqueado antes del envío, reparar la configuración del mismo emisor y ambiente y volver a programar el comprobante desde su acción **Reintentar**. Si el envío quedó reclamado sin respuesta, recuperar el resultado por identidad ante el proveedor fiscal antes de cualquier otro envío. Un ticket permite consultar su resultado. [Manual de SUNAT sobre consulta de CDR y de tickets](https://cpe.sunat.gob.pe/sites/default/files/inline-files/manual_programador%20%281%29.pdf#page=24).
+
+El lote comienza con filas `QUEUED`. El estado fiscal de cada fila se actualiza al recibir el resultado. Flyway V19 agrega los lotes y dos columnas opcionales al documento. Antes del corte, verificar V17–V19 sobre una restauración del ambiente de destino y conservar los lotes confirmados y el volumen documental en el mismo punto de recuperación. Si se revierte la versión de la API, primero conciliar las filas en curso con la versión que conoce el protocolo de lotes.
+
+En factura y boleta, el descuento por ítem queda registrado en su línea. Por ejemplo, dos unidades de 100 con 10 de descuento dejan una base de 190,00, IGV de 34,20 e importe a pagar de 224,20 en el caso gravado del laboratorio. [Guía UBL 2.1 de SUNAT sobre descuentos por ítem](https://cpe.sunat.gob.pe/sites/default/files/inline-files/guia%2Bxml%2Bfactura%2Bversion%202-1%2B1%2B0%20%282%29_0%20%282%29.pdf#page=61).
+
 ## API caída
 
 1. Confirmar `/carabo/api/health` y revisar `docker logs tordo_dev-carabo-1` usando el correlation ID.
@@ -91,3 +151,19 @@ Los certificados también se guardan con nombres versionados para que una transa
 1. Detener solamente productores/worker de Carabo durante la ventana.
 2. Restaurar BD y volumen desde el mismo manifiesto, comprobar checksum e inventario por tenant.
 3. Reanudar y conciliar documentos, outbox, RC/RA y mensajes asíncronos antes de abrir emisión.
+
+## Activación de captura y confianza del firmante
+
+Las migraciones 021 y 022 del repositorio se empaquetan como Flyway V20 y V21. Probar sobre copia y revisar el historial de Flyway antes de actualizar la API. El alta de un tenant por sí sola deja desactivada la captura manual. Antes del cambio, inventariar los negocios que hoy emiten desde la interfaz y asignarles el modo adquirido. La siguiente consulta parametrizada corresponde al aprovisionador autorizado. La revisión debe incrementarse en uno y la referencia debe identificar la decisión de adquisición o cambio.
+
+```sql
+INSERT INTO carabo.capture_profile (business_code,revision,mode,reference,actor)
+VALUES (:business_code,:next_revision,:mode,:change_reference,:actor);
+```
+
+- `STANDALONE` habilita la captura para el usuario con cuenta, membresía, licencia, rol y permiso vigentes. `INTEGRATED` y `SUITE` mantienen la emisión mediante productor. El cambio se registra por nueva revisión y conserva los acuses. Para revertir, registrar otra revisión autorizada.
+- Verificar en `/access/businesses` el valor de `manualCapture`. Probar también URL directa y comando con el rol revocado. La cola de integración requiere un productor. El historial de una empresa queda dentro de esa empresa.
+- Montar el paquete PEM de CA aprobadas por el operador en una ruta de solo lectura separada del volumen de archivos subidos. Definir `CARABO_CERTS_TRUST_ANCHORS` con la ruta interna. Incluir la cadena de intermedias en el PKCS#12. La API comprueba la cadena al cargar con CA configuradas y al firmar documentos, lotes y guías. La comprobación de disponibilidad de producción marca el bloqueo si falta confianza. BETA sin CA permite la identidad efímera del laboratorio.
+- El control [PKIX de Java](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/security/cert/PKIXParameters.html) trabaja sin red. La vigencia, uso de clave, coincidencia RSA y ruta hasta una CA se comprueban por separado de la revocación. Para producción queda a cargo del operador comprobar revocación y titularidad y validar el canal real. No cargar una CA tomada del mismo PFX del usuario como ancla.
+- V21 conserva `0101` en comprobantes existentes. En BETA se probaron dos casos de la [guía de factura electrónica de SUNAT](https://cpe.sunat.gob.pe/sites/default/files/inline-files/guia%2Bxml%2Bfactura%2Bversion%202-1%2B1%2B0%20%282%29_0%20%282%29.pdf), factura al contado en PEN con `operationType=0104` y afectación 10 por el anticipo recibido, y transferencia íntegramente gratuita con `affectationCode=35`, `unitPrice=0` y `referenceUnitPrice` positivo. Corresponden a la emisión inicial del anticipo y al ejemplo de transferencia de las páginas finales. La imputación de anticipos a una factura posterior, las mezclas con líneas onerosas y otros supuestos de gratuidad están fuera de este perfil. No habilitar estos supuestos en producción sin contrato y validación de la autoridad.
+- Para descuentos por ítem en 01 y 03 se exige importe monetario de hasta dos decimales y saldo positivo. Las notas 07 y 08 con descuento de línea, y una venta con precio neto cero sin tratamiento explícito de gratuidad, se rechazan.
