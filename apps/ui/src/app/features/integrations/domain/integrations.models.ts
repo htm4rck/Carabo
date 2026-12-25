@@ -1,4 +1,5 @@
-export type ProducerScope = 'DOCUMENT_INGEST' | 'DOCUMENT_READ' | 'DOCUMENT_EMIT' | 'DOCUMENT_IMPORT';
+export type ProducerScope =
+  'DOCUMENT_INGEST' | 'DOCUMENT_READ' | 'DOCUMENT_EMIT' | 'DOCUMENT_IMPORT';
 
 export interface ProducerIntegration {
   id: string;
